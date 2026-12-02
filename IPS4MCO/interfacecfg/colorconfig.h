@@ -6,7 +6,7 @@
 #include <functional>
 #include <QFileInfo>
 
-#include "configmanager.h"
+#include "config_manager/configmanager.h"
 #include "engine/logmanager.h"
 
 
@@ -235,13 +235,13 @@ private:
 
 
     bool checkParam(const std::string& option,
-                    ConfigManager& cfg,
+                    TextConfigManager& cfg,
                     LogManager& logmanager,
                     std::function<void (const QString&)> setter,
                     std::function<QString ()> getter);
 
     bool checkParam(const std::string& option,
-                    ConfigManager& cfg,
+                    TextConfigManager& cfg,
                     LogManager& logmanager,
                     std::function<void (const bool&)> setter,
                     std::function<bool ()> getter);

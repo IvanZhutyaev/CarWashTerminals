@@ -30,18 +30,26 @@
 ## Quick Start
 
 1. **Requirements:**
-   - Qt 6.9+ (Qt Quick, Qt SQL, Qt Network)
+   - Qt 6.4+ (Qt Quick, Qt SQL, Qt Network, SerialBus, SerialPort, NetworkAuth, Svg, Multimedia)
    - CMake or qmake
    - PostgreSQL server (for central DB)
    - C++17+ compiler
 
 2. **Build:**
-   - Open `IPS4MCO.pro` in Qt Creator or use qmake:
+   - Open `IPS4MCO/IPS4MCO.pro` in Qt Creator, or build with qmake:
      ```
-     qmake IPS4MCO.pro
+     mkdir -p build && cd build
+     qmake ../IPS4MCO/IPS4MCO.pro
      make
      ```
-   - To build the QR library, use the project in `qt-qrcode/`.
+   - Or use CMake:
+     ```
+     cmake -S . -B build
+     cmake --build build
+     ctest --test-dir build --output-on-failure
+     ```
+   - Install a CMake build with `cmake --install build`. Runtime configuration and bundled image/audio files are installed alongside the application.
+   - `libqrencode` and the Qt 6 SerialBus, SerialPort, NetworkAuth, Svg, Multimedia, QML, and Quick modules are build dependencies.
 
 3. **Run:**
    - Run the built binary.
@@ -51,6 +59,8 @@
 
 4. **Configuration:**
    - Modify the configs in `config/` as needed.
+   - When deploying outside the build tree, keep `config/`, `images/`, and `audio/` beside the installed `bin/` directory.
+   - The default UI config disables optional waiting-screen media; enable it only after providing the configured files under `media/`.
    - Bank-card top-ups use YooKassa's redirect page. SBP top-ups display a QR code leading to YooKassa's SBP checkout page.
    - Cash top-ups are disabled in the account screen until a cash-acceptor payment flow is implemented.
 

@@ -18,12 +18,12 @@ public:
 
     struct s_modbus_config {
         QString PortName;
-        int BaudRate;
-        int DataBits;
-        int Parity;
-        int StopBits;
-        int ServerAddress;
-        int Timeout; // seconds
+        int BaudRate = 0;
+        int DataBits = 0;
+        int Parity = 0;
+        int StopBits = 0;
+        int ServerAddress = 0;
+        int Timeout = 0; // milliseconds
     };
 
     static int createModbusConfig(QString file_path);

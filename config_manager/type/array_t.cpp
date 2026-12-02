@@ -6,7 +6,8 @@ namespace cm {
 	}
 
 	array_t::~array_t() {
-
+		for (IType *value : m_value)
+			delete value;
 	}
 
 	void array_t::append(IType *value) {

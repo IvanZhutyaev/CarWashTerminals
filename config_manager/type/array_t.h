@@ -11,6 +11,8 @@ namespace cm {
 		public:
 			array_t();
 			~array_t();
+			array_t(const array_t &) = delete;
+			array_t &operator=(const array_t &) = delete;
 
 			static std::string SYM_BEGIN() { return "["; };
 			static std::string SYM_END() { return "]"; };

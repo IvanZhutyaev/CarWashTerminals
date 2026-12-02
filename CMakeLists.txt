@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControls2
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControls2
                                      SerialPort SerialBus Sql Network NetworkAuth
                                      Multimedia MultimediaWidgets Svg)
 find_package(Qt6 REQUIRED COMPONENTS Test)
@@ -67,6 +67,7 @@ add_executable(IPS4MCO
 )
 
 target_include_directories(IPS4MCO PRIVATE
+    ${CMAKE_SOURCE_DIR}
     IPS4MCO
     config_manager
     config_manager/type
@@ -91,3 +92,8 @@ endif()
 
 enable_testing()
 add_subdirectory(tests)
+
+install(TARGETS IPS4MCO RUNTIME DESTINATION bin)
+install(DIRECTORY config/ DESTINATION config)
+install(DIRECTORY images/ IPS4MCO/images/ DESTINATION images)
+install(DIRECTORY audio/ DESTINATION audio)

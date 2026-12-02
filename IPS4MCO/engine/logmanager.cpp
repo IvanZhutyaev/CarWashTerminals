@@ -6,7 +6,7 @@ LogManager::LogManager(QString file_path, QObject *parent) : QObject(parent)
 
     map.insert(Errors::CMFileOpen, "Ошибка чтения файла конфигурации");
     map.insert(Errors::CMFileExist, "Ошибка создания файла конфигурации. Файл существует.");
-    map.insert(Errors::CMFileOpen, "Ошибка чтения файла конфигурации. Файл не существует.");
+    map.insert(Errors::CMFileNotExist, "Файл конфигурации не существует.");
     map.insert(Errors::CMSyntaxUI, "Некорректный синтаксис конфигурационного файла ui.json. Возможна пропущена или стоит лишняя запятая(,) в конце строки.");
     map.insert(Errors::CMSyntaxMBS, "Некорректный синтаксис конфигурационного файла modbus.json. Возможна пропущена или стоит лишняя запятая(,) в конце строки.");
 
@@ -15,10 +15,11 @@ LogManager::LogManager(QString file_path, QObject *parent) : QObject(parent)
     map.insert(Errors::CMConfigParity, "Некорректное значение параметра Parity или параметр отсутствует. Допустимые значения:  0 - none; 2 - even; 3 - odd.");
     map.insert(Errors::CMConfigDataBits, "Некорректное значение параметра DataBits или параметр отсутствует. Допустимые значения: 7;8.");
     map.insert(Errors::CMConfigServerAddress, "Некорректное значение параметра ServerAddress или параметр отсутствует. Допустимые значения: 1 - 255");
-    map.insert(Errors::CMConfigStopBits, "Некорректное значение параметра StopBits или параметр отсутствует. Допустимые значения: 1; 2.");
+    map.insert(Errors::CMConfigStopBits, "Некорректное значение параметра StopBits или параметр отсутствует. Допустимые значения: 1; 2; 3.");
     map.insert(Errors::CMConfigTimeout, "Некорректное значение параметра Timeout или параметр отсутствует. Допустимые значения: 1 - 255 ");
+    map.insert(Errors::CMConfigPortName, "Параметр PortName не задан или имеет некорректный тип.");
 
-    map.insert(Errors::UINumberOfPrograms, "Некорректное значение параметра NumberOfPrograms или параметр отсутствует. Допустимые значения: 1 - 7.");
+    map.insert(Errors::UINumberOfPrograms, "Некорректное значение параметра NumberOfPrograms или параметр отсутствует. Допустимые значения: 1 - 8.");
     map.insert(Errors::UICodeTiming, "Некорректное значение параметра QrCodeTiming или параметр отсутствует. Допустимые значения: 1 - 255.");
     map.insert(Errors::UIQrCodeDataTimeout, "Некорректное значение параметра QrCodeDataTimeout или параметр отсутствует. Допустимые значения: 1 - 255.");
     // Некорректное значение параметра UIProgramName1. Возможно строка не заключена в кавычки(\"строка\") или пропущена заятая(,) в конце строки.
@@ -47,17 +48,17 @@ LogManager::LogManager(QString file_path, QObject *parent) : QObject(parent)
     map.insert(Errors::UITitle, "Некорректное значение параметра Title или параметр отсутствует.");
     map.insert(Errors::UIPhone, "Некорректное значение параметра Phone.");
     map.insert(Errors::UITerminalID, "Некорректное значение параметра TerminalID или параметр отсутствует.");
-    map.insert(Errors::UIPauseCost, "Некорректное значение параметра PauseCost или параметр отсутствует. Допустимые значения: 1 - 255.");
-    map.insert(Errors::UIEnableMediaBitmap, "Некорректное значение параметра UIEnableMediaBitmap или параметр отсутствует. Допустимые значения: true или false.");
-    map.insert(Errors::UIEnableMediaVideo, "Некорректное значение параметра UIEnableMediaVideo или параметр отсутствует. Допустимые значения: true или false.");
-    map.insert(Errors::UIEnableBitmapVideo, "Включен показ изображения(UIEnableMediaBitmap) и видео(UIEnableMediaVideo) одновременно. Возможен показ только одного источника.");
+    map.insert(Errors::UIPauseCost, "Некорректное значение параметра PauseCost или параметр отсутствует. Допустимые значения: 0 - 255.");
+    map.insert(Errors::UIEnableMediaBitmap, "Некорректное значение параметра EnableMediaBitmap или параметр отсутствует. Допустимые значения: true или false.");
+    map.insert(Errors::UIEnableMediaVideo, "Некорректное значение параметра EnableMediaVideo или параметр отсутствует. Допустимые значения: true или false.");
+    map.insert(Errors::UIEnableBitmapVideo, "Одновременно включены изображение (EnableMediaBitmap) и видео (EnableMediaVideo). Допускается только один источник.");
     map.insert(Errors::UIBankTerminalBackTimeout, "Некорректное значение параметра BankTerminalBackTimeout или параметр отсутствует. Допустимые значения: 1 - 255.");
     map.insert(Errors::UIBankTerminalErrorTimeout, "Некорректное значение параметра BankTerminalErrorTimeout или параметр отсутствует. Допустимые значения: 1 - 255.");
     map.insert(Errors::UIBankTerminalSuccessTimeout, "Некорректное значение параметра BankTerminalSuccessTimeout или параметр отсутствует. Допустимые значения: 1 - 255.");
 
 
     map.insert(Errors::UISlideChangeTimeout, "Некорректное значение параметра SlideChangeTimeout или параметр отсутствует. Допустимые значения: 1 - 30000(в миллисекундах).");
-    map.insert(Errors::UIInitSlideChangeMult, "Некорректное значение параметра InitSlideChangeMult или параметр отсутствует. Допустимые значения: 1 - 30000(в миллисекундах).");
+    map.insert(Errors::UIInitSlideChangeMult, "Некорректное значение параметра InitSlideChangeMult или параметр отсутствует. Допустимые значения: 1 - 10.");
     map.insert(Errors::UIButtonTimeout, "Некорректное значение параметра ButtonTimeout или параметр отсутствует. Допустимые значения: 1 - 30000(в миллисекундах).");
 
 

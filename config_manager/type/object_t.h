@@ -12,6 +12,8 @@ namespace cm {
 			object_t();
 			explicit object_t(std::string key);
 			~object_t();
+			object_t(const object_t &) = delete;
+			object_t &operator=(const object_t &) = delete;
 
 			static std::string ROOT_OBJECT() { return "salt*root_object_key*salt"; };
 

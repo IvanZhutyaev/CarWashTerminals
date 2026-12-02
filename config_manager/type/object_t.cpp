@@ -11,7 +11,8 @@ namespace cm {
 	}
 
 	object_t::~object_t() {
-
+		for (IType *value : m_value)
+			delete value;
 	}
 
 	IType *object_t::value(int id) {

@@ -1,5 +1,5 @@
-#ifndef CONFIGMANAGER_H
-#define CONFIGMANAGER_H
+#ifndef TEXT_CONFIG_MANAGER_H
+#define TEXT_CONFIG_MANAGER_H
 
 #include <iostream>
 #include <string>
@@ -16,9 +16,11 @@
 #include "type/int_t.h"
 #include "type/bool_t.h"
 
-class ConfigManager {
+class TextConfigManager {
 	public:
-		explicit ConfigManager(const std::string &path = "");
+		explicit TextConfigManager(const std::string &path = "");
+		TextConfigManager(const TextConfigManager &) = delete;
+		TextConfigManager &operator=(const TextConfigManager &) = delete;
 
 		enum errors {
 			no,
@@ -36,7 +38,7 @@ class ConfigManager {
 	private:
 		const char SYMBOL_COMMENT = '#';
 		std::string path;
-		std::fstream *file;
+		std::fstream file;
 		cm::object_t root_obj;
 
 
@@ -48,5 +50,5 @@ class ConfigManager {
 
 };
 
-#endif
+#endif // TEXT_CONFIG_MANAGER_H
 

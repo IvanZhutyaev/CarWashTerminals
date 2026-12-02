@@ -1,5 +1,21 @@
 #include "configmanager.h"
 
+namespace {
+
+bool isIntegerInRange(const QJsonValue &value, int minimum, int maximum) {
+    if (!value.isDouble())
+        return false;
+
+    const double number = value.toDouble();
+    return number >= minimum && number <= maximum && number == static_cast<int>(number);
+}
+
+bool isNonEmptyString(const QJsonValue &value) {
+    return value.isString() && !value.toString().trimmed().isEmpty();
+}
+
+}
+
 ConfigManager::ConfigManager(QObject *parent) : QObject(parent)
 {
 
@@ -13,8 +29,7 @@ int ConfigManager::createModbusConfig(QString file_path) {
     QFile config(file_path);
 
     if (!config.exists()){
-        if (config.open(QIODevice::ReadWrite)){
-            QTextStream cfgwrite(&config);
+        if (config.open(QIODevice::WriteOnly | QIODevice::NewOnly)){
             QJsonObject root;
             root.insert("BaudRate", 19200);
             root.insert("DataBits", 8);
@@ -24,10 +39,9 @@ int ConfigManager::createModbusConfig(QString file_path) {
             root.insert("StopBits", 1);
             root.insert("Timeout", 8); // seconds
 
-            QJsonDocument doc;
-            doc.setObject(root);
-
-            cfgwrite << doc.toJson();
+            const QByteArray json = QJsonDocument(root).toJson();
+            if (config.write(json) != json.size())
+                error = Errors::CMFileOpen;
             config.close();
         } else {
             error = Errors::CMFileOpen;
@@ -45,8 +59,7 @@ int ConfigManager::createUIConfig(QString file_path) {
     QFile config(file_path);
 
     if (!config.exists()){
-        if (config.open(QIODevice::ReadWrite)){
-            QTextStream cfgwrite(&config);
+        if (config.open(QIODevice::WriteOnly | QIODevice::NewOnly)){
             QJsonObject root;
             root.insert("ProgramName1", "Name1");
             root.insert("ProgramName2", "Name2");
@@ -55,18 +68,27 @@ int ConfigManager::createUIConfig(QString file_path) {
             root.insert("ProgramName5", "Name5");
             root.insert("ProgramName6", "Name6");
             root.insert("ProgramName7", "Name7");
-            root.insert("NumberOfPrograms", 7); // 1-7
+            root.insert("ProgramName8", "Name8");
+            root.insert("NumberOfPrograms", 8); // 1-8
             root.insert("QrCodeTiming", 15); //seconds
             root.insert("QrCodeDataTimeout", 10); //seconds
-            root.insert("Logo", "logo.png");
-            root.insert("UIMediaBitmap", "MediaBitmap.png");
-            root.insert("UIMediaVideo", "MediaVideo.png");
+            root.insert("Logo", "images/logo.png");
+            root.insert("UIMediaBitmap", "media.png");
+            root.insert("UIMediaVideo", "video.mp4");
             root.insert("Title", "Title");
             root.insert("Phone", "8 000 000 00 00");
             root.insert("TerminalID", "000");
             root.insert("PauseCost", 0);
-            root.insert("EnableMediaBitmap", true);
+            root.insert("EnableMediaBitmap", false);
             root.insert("EnableMediaVideo", false);
+            root.insert("ProgramImage1", "images/turbo.png");
+            root.insert("ProgramImage2", "images/vacuum.png");
+            root.insert("ProgramImage3", "images/water_high.png");
+            root.insert("ProgramImage4", "images/water_med.png");
+            root.insert("ProgramImage5", "images/water_low.png");
+            root.insert("ProgramImage6", "images/chemistry.png");
+            root.insert("ProgramImage7", "images/foam.png");
+            root.insert("ProgramImage8", "images/wax.png");
             // Timeout between change pause timer slides in session
             root.insert("SlideChangeTimeout", 1000);
             // multiple for "timeout between change pause timer slides" in init session
@@ -79,10 +101,9 @@ int ConfigManager::createUIConfig(QString file_path) {
 
 
 
-            QJsonDocument doc;
-            doc.setObject(root);
-
-            cfgwrite << doc.toJson();
+            const QByteArray json = QJsonDocument(root).toJson();
+            if (config.write(json) != json.size())
+                error = Errors::CMFileOpen;
             config.close();
         } else {
             error = Errors::CMFileOpen;
@@ -99,23 +120,25 @@ ConfigManager::s_modbus_config ConfigManager::readModbusConfig(QString file_path
     *error = Errors::No;
     QFile configFile(file_path);
     QJsonObject root;
-    s_modbus_config config;
+    s_modbus_config config {};
 
     if (configFile.exists()){
         if (configFile.open(QIODevice::ReadOnly)){
-            QTextStream cfgread(&configFile);
-            QJsonDocument doc = QJsonDocument::fromJson(cfgread.readAll().toLocal8Bit());
+            QJsonParseError parseError;
+            const QJsonDocument doc = QJsonDocument::fromJson(configFile.readAll(), &parseError);
             root = doc.object();
             configFile.close();
 
-            *error = checkModbusConfig(root);
+            *error = parseError.error == QJsonParseError::NoError && doc.isObject()
+                ? checkModbusConfig(root)
+                : Errors::CMSyntaxMBS;
             if (*error)
                 return config;
 
             config.BaudRate = root.value("BaudRate").toInt();
             config.DataBits = root.value("DataBits").toInt();
             config.Parity = root.value("Parity").toInt();
-            config.PortName = root.value("PortName").toString();
+            config.PortName = root.value("PortName").toString().trimmed();
             config.ServerAddress = root.value("ServerAddress").toInt();
             config.StopBits = root.value("StopBits").toInt();
             config.Timeout = root.value("Timeout").toInt() * 1000; // seconds
@@ -140,12 +163,14 @@ QJsonObject ConfigManager::readUIConfig(QString file_path, int *error) {
 
     if (configFile.exists()){
         if (configFile.open(QIODevice::ReadOnly)){
-            QTextStream cfgread(&configFile);
-            QJsonDocument doc = QJsonDocument::fromJson(cfgread.readAll().toLocal8Bit());
+            QJsonParseError parseError;
+            const QJsonDocument doc = QJsonDocument::fromJson(configFile.readAll(), &parseError);
             root = doc.object();
             configFile.close();
 
-            *error = checkUIConfig(root);
+            *error = parseError.error == QJsonParseError::NoError && doc.isObject()
+                ? checkUIConfig(root)
+                : Errors::CMSyntaxUI;
             if (*error)
                 return root;
 
@@ -166,33 +191,34 @@ int ConfigManager::checkModbusConfig(QJsonObject config) {
     if (config.empty())
         return Errors::CMSyntaxMBS;
 
-    int ba = config.value("BaudRate").toInt();
-    int error = 1;
-
-    for (unsigned int i = 0; i < (sizeof(BaudRates)/sizeof(BaudRates[0])); i++)
-        if (BaudRates[i] == ba)
-            error = 0;
-    if (error)
+    if (!isIntegerInRange(config.value("BaudRate"), 1200, 230400))
+        return Errors::CMBaudRate;
+    const int baudRate = config.value("BaudRate").toInt();
+    bool supportedBaudRate = false;
+    for (int supportedRate : BaudRates)
+        supportedBaudRate = supportedBaudRate || supportedRate == baudRate;
+    if (!supportedBaudRate)
         return Errors::CMBaudRate;
 
-    int p = config.value("Parity").toInt();
+    if (!isIntegerInRange(config.value("Parity"), 0, 3))
+        return Errors::CMConfigParity;
+    const int p = config.value("Parity").toInt();
     if (!((p == 0) || (p == 2) || (p == 3)))
         return Errors::CMConfigParity;
 
-    int db = config.value("DataBits").toInt();
-    if ((db < 7) || (db > 8))
+    if (!isIntegerInRange(config.value("DataBits"), 7, 8))
         return Errors::CMConfigDataBits;
 
-    int sa = config.value("ServerAddress").toInt();
-    if ((sa < 1) || (sa > 255))
+    if (!isIntegerInRange(config.value("ServerAddress"), 1, 255))
         return Errors::CMConfigServerAddress;
 
-    int sb = config.value("StopBits").toInt();
-    if ((sb < 1) || (sb > 255))
+    if (!isIntegerInRange(config.value("StopBits"), 1, 3))
         return Errors::CMConfigStopBits;
 
-    int tm = config.value("Timeout").toInt(); // seconds
-    if ((tm < 1) || (tm > 255))
+    if (!isNonEmptyString(config.value("PortName")))
+        return Errors::CMConfigPortName;
+
+    if (!isIntegerInRange(config.value("Timeout"), 1, 255))
         return Errors::CMConfigTimeout;
 
     return 0;
@@ -203,75 +229,70 @@ int ConfigManager::checkUIConfig(QJsonObject config) {
     if (config.empty())
         return Errors::CMSyntaxUI;
 
-    if (config.value("ProgramName1").toString() == "")
-        return Errors::UIProgramName1;
+    if (!isIntegerInRange(config.value("NumberOfPrograms"), 1, 8))
+        return Errors::UINumberOfPrograms;
+    if (!isIntegerInRange(config.value("QrCodeTiming"), 1, 255))
+        return Errors::UICodeTiming;
+    if (!isIntegerInRange(config.value("QrCodeDataTimeout"), 1, 255))
+        return Errors::UIQrCodeDataTimeout;
 
-    if (config.value("ProgramName2").toString() == "")
-        return Errors::UIProgramName2;
+    const Errors nameErrors[] = {
+        Errors::UIProgramName1, Errors::UIProgramName2, Errors::UIProgramName3,
+        Errors::UIProgramName4, Errors::UIProgramName5, Errors::UIProgramName6,
+        Errors::UIProgramName7, Errors::UIProgramName8
+    };
+    const Errors imageErrors[] = {
+        Errors::UIProgramImage1, Errors::UIProgramImage2, Errors::UIProgramImage3,
+        Errors::UIProgramImage4, Errors::UIProgramImage5, Errors::UIProgramImage6,
+        Errors::UIProgramImage7, Errors::UIProgramImage8
+    };
+    for (int index = 0; index < 8; ++index) {
+        const QString suffix = QString::number(index + 1);
+        if (!isNonEmptyString(config.value(QStringLiteral("ProgramName") + suffix)))
+            return nameErrors[index];
+        if (!isNonEmptyString(config.value(QStringLiteral("ProgramImage") + suffix)))
+            return imageErrors[index];
+    }
 
-    if (config.value("ProgramName3").toString() == "")
-        return Errors::UIProgramName3;
-
-    if (config.value("ProgramName4").toString() == "")
-        return Errors::UIProgramName4;
-
-    if (config.value("ProgramName5").toString() == "")
-        return Errors::UIProgramName5;
-
-    if (config.value("ProgramName6").toString() == "")
-        return Errors::UIProgramName6;
-
-    if (config.value("ProgramName7").toString() == "")
-        return Errors::UIProgramName7;
-
-    if (config.value("ProgramName8").toString() == "")
-        return Errors::UIProgramName8;
-
-    if (config.value("Logo").toString() == "")
+    if (!isNonEmptyString(config.value("Logo")))
         return Errors::UILogo;
 
-    if (config.value("Title").toString() == "")
+    if (!isNonEmptyString(config.value("Title")))
         return Errors::UITitle;
+    if (!isNonEmptyString(config.value("Phone")))
+        return Errors::UIPhone;
+    if (!isNonEmptyString(config.value("TerminalID")))
+        return Errors::UITerminalID;
+    if (!isIntegerInRange(config.value("PauseCost"), 0, 255))
+        return Errors::UIPauseCost;
+    if (!isNonEmptyString(config.value("UIMediaBitmap")))
+        return Errors::UIMediaBitmap;
+    if (!isNonEmptyString(config.value("UIMediaVideo")))
+        return Errors::UIMediaVideo;
+    if (!config.value("EnableMediaBitmap").isBool())
+        return Errors::UIEnableMediaBitmap;
+    if (!config.value("EnableMediaVideo").isBool())
+        return Errors::UIEnableMediaVideo;
+    if (config.value("EnableMediaBitmap").toBool() && config.value("EnableMediaVideo").toBool())
+        return Errors::UIEnableBitmapVideo;
+    if (!isIntegerInRange(config.value("BankTerminalErrorTimeout"), 1, 255))
+        return Errors::UIBankTerminalErrorTimeout;
+    if (!isIntegerInRange(config.value("BankTerminalSuccessTimeout"), 1, 255))
+        return Errors::UIBankTerminalSuccessTimeout;
+    if (config.contains("BankTerminalBackTimeout") &&
+        !isIntegerInRange(config.value("BankTerminalBackTimeout"), 1, 255))
+        return Errors::UIBankTerminalBackTimeout;
 
-    int sct = config.value("SlideChangeTimeout").toInt();
-    if ((sct < 1) || (sct > 30000))
+    if (!isIntegerInRange(config.value("SlideChangeTimeout"), 1, 30000))
         return Errors::UISlideChangeTimeout;
 
-    int iscm = config.value("InitSlideChangeMult").toInt();
-    if ((iscm < 1) || (iscm > 10))
+    if (!isIntegerInRange(config.value("InitSlideChangeMult"), 1, 10))
         return Errors::UIInitSlideChangeMult;
 
-    int bt = config.value("ButtonTimeout").toInt();
-    if ((bt < 1) || (bt > 30000))
+    if (!isIntegerInRange(config.value("ButtonTimeout"), 1, 30000))
         return Errors::UIButtonTimeout;
 
-
-    if (config.value("ProgramImage1").toString() == "")
-        return Errors::UIProgramImage1;
-
-    if (config.value("ProgramImage2").toString() == "")
-        return Errors::UIProgramImage2;
-
-    if (config.value("ProgramImage3").toString() == "")
-        return Errors::UIProgramImage3;
-
-    if (config.value("ProgramImage4").toString() == "")
-        return Errors::UIProgramImage4;
-
-    if (config.value("ProgramImage5").toString() == "")
-        return Errors::UIProgramImage5;
-
-    if (config.value("ProgramImage6").toString() == "")
-        return Errors::UIProgramImage6;
-
-    if (config.value("ProgramImage7").toString() == "")
-        return Errors::UIProgramImage7;
-
-    if (config.value("ProgramImage8").toString() == "")
-        return Errors::UIProgramImage8;
-
-
-    return 0;
+    return Errors::No;
 }
 
 //=========================================

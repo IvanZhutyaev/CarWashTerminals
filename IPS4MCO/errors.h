@@ -35,6 +35,7 @@ enum Errors {
     CMConfigServerAddress,
     CMConfigStopBits,
     CMConfigTimeout,
+    CMConfigPortName,
 
 
 

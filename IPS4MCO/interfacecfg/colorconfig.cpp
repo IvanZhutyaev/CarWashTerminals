@@ -396,7 +396,7 @@ void colorconfig::setInitFinishImg(const QString& visible) {
 
 
 bool colorconfig::checkParam(const std::string& option,
-                             ConfigManager& cfg,
+                             TextConfigManager& cfg,
                              LogManager& logmanager,
                              std::function<void (const QString&)> setter,
                              std::function<QString ()> getter) {
@@ -421,7 +421,7 @@ bool colorconfig::checkParam(const std::string& option,
 
 
 bool colorconfig::checkParam(const std::string& option,
-                             ConfigManager& cfg,
+                             TextConfigManager& cfg,
                              LogManager& logmanager,
                              std::function<void (const bool&)> setter,
                              std::function<bool ()> getter) {
@@ -442,7 +442,7 @@ bool colorconfig::checkParam(const std::string& option,
 
 
 bool colorconfig::readConf(LogManager& logmanager) {
-    ConfigManager cfg;
+    TextConfigManager cfg;
 
     QString file {appdir + FILE_PATH_CFG};
 
@@ -452,8 +452,13 @@ bool colorconfig::readConf(LogManager& logmanager) {
     }
 
     try {
-        cfg.read(file.toStdString());
-    }  catch (std::exception& e) {
+        if (cfg.read(file.toStdString()) != TextConfigManager::errors::no) {
+            logmanager.addMsg(QString("Ошибка чтения файла конфигурации: \"") + FILE_PATH_CFG + "\".", logmanager.SYBSYS_COLORSCHEME);
+            return true;
+        }
+    } catch (const std::exception& e) {
+        logmanager.addMsg(QString("Ошибка разбора файла конфигурации: ") + QString::fromStdString(e.what()), logmanager.SYBSYS_COLORSCHEME);
+        return true;
     }
 
     if (checkParam("background", cfg, logmanager,

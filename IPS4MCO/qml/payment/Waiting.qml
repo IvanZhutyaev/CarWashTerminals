@@ -35,11 +35,15 @@ WaitingForm {
     Connections {
         target: backend
         function onSetUIConfig(config) {
-            envideo = config["UIEnableMediaVideo"];
-            enimage = config["UIEnableMediaBitmap"];
+            envideo = config["EnableMediaVideo"];
+            enimage = config["EnableMediaBitmap"];
 
-            form.image_waiting.source = "file:" + applicationDirPath + "media/" + config["UIMediaBitmap"];
-            form.video_waiting.source = "file:" + applicationDirPath + "media/" + config["UIMediaVideo"];
+            form.image_waiting.source = enimage
+                    ? "file:" + applicationDirPath + "media/" + config["UIMediaBitmap"]
+                    : "";
+            form.video_waiting.source = envideo
+                    ? "file:" + applicationDirPath + "media/" + config["UIMediaVideo"]
+                    : "";
         }
     }
 }

@@ -6,12 +6,9 @@ QT += core gui widgets \
       sql \
       quickcontrols2 \
       network networkauth \
-      svg \
+      svg
 
 CONFIG += c++17
-
-# Для отладки (убрать в релизе)
-CONFIG += qml_debug
 
 # Базовые пути
 QTQRCODE_PATH = $$PWD/../qt-qrcode
@@ -23,7 +20,9 @@ INCLUDEPATH += $$QTQRCODE_PATH \
                $$QTQRCODE_PATH/quickitem \
                $$QTQRCODE_PATH/include \
                $$QTQRCODE_PATH/lib \
-               $$CONFIGMANAGER_PATH/build/include \
+               $$PWD/.. \
+               $$CONFIGMANAGER_PATH \
+               $$CONFIGMANAGER_PATH/type \
                $$YOOKASSA_PATH
 
 # Проверка существования необходимых файлов
@@ -74,6 +73,15 @@ SOURCES += \
     $$QTQRCODE_PATH/lib/qtqrcode.cpp \
     $$QTQRCODE_PATH/lib/qtqrcodepainter.cpp \
     ../src/yookassa.cpp \
+    $$CONFIGMANAGER_PATH/configmanager.cpp \
+    $$CONFIGMANAGER_PATH/ibasictype.cpp \
+    $$CONFIGMANAGER_PATH/icomplextype.cpp \
+    $$CONFIGMANAGER_PATH/itype.cpp \
+    $$CONFIGMANAGER_PATH/type/array_t.cpp \
+    $$CONFIGMANAGER_PATH/type/bool_t.cpp \
+    $$CONFIGMANAGER_PATH/type/int_t.cpp \
+    $$CONFIGMANAGER_PATH/type/object_t.cpp \
+    $$CONFIGMANAGER_PATH/type/string_t.cpp
 
 # Ресурсы
 RESOURCES += qml.qrc
@@ -109,6 +117,21 @@ QML_DESIGNER_IMPORT_PATH =
 qnx: target.path = /tmp/$${TARGET}/bin
 else: unix:!android: target.path = /opt/$${TARGET}/bin
 !isEmpty(target.path): INSTALLS += target
+
+unix:!android {
+    config.files = $$PWD/../config/ui.json \
+                   $$PWD/../config/modbus.json \
+                   $$PWD/../config/color_scheme.conf
+    config.path = /opt/$${TARGET}/config
+
+    images.files = $$files($$PWD/../images/*) $$files($$PWD/images/*)
+    images.path = /opt/$${TARGET}/images
+
+    audio.files = $$files($$PWD/../audio/*)
+    audio.path = /opt/$${TARGET}/audio
+
+    INSTALLS += config images audio
+}
 
 # Отключение deprecated API (по желанию)
 #DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000
