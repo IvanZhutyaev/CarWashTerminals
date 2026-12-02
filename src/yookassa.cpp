@@ -7,13 +7,36 @@
 #include <QDebug>
 #include <QByteArray>
 
-YooKassa::YooKassa(QObject* parent) : QObject(parent) {}
+YooKassa::YooKassa(QObject* parent)
+    : QObject(parent),
+      m_networkManager(new QNetworkAccessManager(this))
+{}
 YooKassa::~YooKassa() {}
-void YooKassa::setSecretKey(const QString&) {}
-void YooKassa::setShopId(const QString&) {}
+void YooKassa::setSecretKey(const QString &secretKey)
+{
+    if (m_secretKey == secretKey)
+        return;
+    m_secretKey = secretKey;
+    emit secretKeyChanged();
+}
+void YooKassa::setShopId(const QString &shopId)
+{
+    if (m_shopId == shopId)
+        return;
+    m_shopId = shopId;
+    emit shopIdChanged();
+}
 
 void YooKassa::createPayment(double amount, const QString &description)
 {
+    if (m_shopId.isEmpty() || m_secretKey.isEmpty()) {
+        emit errorOccurred("Не настроены идентификатор магазина и секретный ключ ЮKassa");
+        return;
+    }
+    if (amount <= 0) {
+        emit errorOccurred("Сумма платежа должна быть больше нуля");
+        return;
+    }
     QNetworkRequest request(QUrl("https://api.yookassa.ru/v3/payments"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setRawHeader("Authorization", generateAuthHeader());
