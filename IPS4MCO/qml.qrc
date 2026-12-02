@@ -41,6 +41,7 @@
         <file>qml/payment/CashlessPaymentForm.ui.qml</file>
         <file>qml/payment/CashlessPaymentStatus.qml</file>
         <file>qml/payment/CashlessPaymentStatusForm.ui.qml</file>
+        <file>qml/payment/CashPayment.qml</file>
         <file>qml/payment/Collection.qml</file>
         <file>qml/payment/CollectionForm.ui.qml</file>
         <file>qml/payment/Error.qml</file>
@@ -56,11 +57,13 @@
         <file>qml/payment/PauseButton.qml</file>
         <file>qml/payment/PauseButton_back.zip</file>
         <file>qml/payment/PauseButtonForm.ui.qml</file>
+        <file>qml/payment/PaymentMethodSelection.qml</file>
         <file>qml/payment/ProgButton.qml</file>
         <file>qml/payment/ProgButtonForm.ui.qml</file>
         <file>qml/payment/QR.qml</file>
         <file>qml/payment/QRForm.ui.qml</file>
         <file>qml/payment/QRGenerating.ui.qml</file>
+        <file>qml/payment/SPBPayment.qml</file>
         <file>qml/payment/Session.qml</file>
         <file>qml/payment/SessionForm.ui.qml</file>
         <file>qml/payment/Waiting.qml</file>
@@ -71,16 +74,22 @@
         <file>qml/single/SessionForm.ui.qml</file>
         <file>qml/single/Balance.qml</file>
         <file>qml/single/BalanceForm.ui.qml</file>
+        <file>qml/single/AccountMenu.qml</file>
         <file>qml/single/GradientBorder.qml</file>
         <file>qml/single/GradientBorderForm.ui.qml</file>
         <file>qml/single/PauseButton.qml</file>
         <file>qml/single/PauseButtonForm.ui.qml</file>
         <file>qml/single/ProgramButton.qml</file>
         <file>qml/single/ProgramButtonForm.ui.qml</file>
+        <file>qml/single/RegistrationScreen.qml</file>
         <file>qml/single/Initialization.qml</file>
         <file>qml/single/InitializationForm.ui.qml</file>
+        <file>qml/single/LoginScreen.qml</file>
+        <file>qml/single/NewStyledButton.qml</file>
+        <file>qml/single/NewStyledProgramButton.qml</file>
         <file>qml/single/Error.qml</file>
         <file>qml/single/ErrorForm.ui.qml</file>
         <file>qml/single/Voiceover.qml</file>
+        <file alias="src/qml/components/YooKassaPayment.qml">../src/qml/components/YooKassaPayment.qml</file>
     </qresource>
 </RCC>

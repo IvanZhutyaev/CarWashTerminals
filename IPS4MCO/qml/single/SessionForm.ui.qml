@@ -1,9 +1,6 @@
 import QtQuick 2.4
-import QtGraphicalEffects 1.12
+import Qt5Compat.GraphicalEffects
 import IPS4MCO 1.0
-import "NewStyledButton.qml"
-import "NewStyledProgramButton.qml"
-import "AccountMenu.qml"
 
 Item {
     id: container

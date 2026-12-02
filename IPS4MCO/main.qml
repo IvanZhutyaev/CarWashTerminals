@@ -2,8 +2,8 @@ import QtQuick 2.4
 import QtQuick.Controls 2.5
 import QtQuick.Shapes 1.12
 import IPS4MCO 1.0
-import "qml/single"
-import "qml/payment"
+import "qml/single" as Single
+import "qml/payment" as Payment
 
 
 ApplicationWindow {
@@ -69,7 +69,8 @@ ApplicationWindow {
 
     // Use definition fro, IPS4MCO.Constants
     function changePage (page) {
-        var visible_page = [false, false, false, false, false, false, false, false, false, false, false, false] // Expanded for all pages
+        var visible_page = [false, false, false, false, false, false, false,
+                            false, false, false, false, false, false]
         visible_page[page] = true
 
         p_initialization.visible = visible_page[Constants.initialization]
@@ -80,20 +81,27 @@ ApplicationWindow {
         p_payment_method_selection.visible = visible_page[Constants.payment_method_selection]
         p_spb_payment.visible = visible_page[Constants.spb_payment]
         p_cash_payment.visible = visible_page[Constants.cash_payment]
+        p_cashless_payment.visible = visible_page[Constants.cashless_payment]
+        p_qr.visible = visible_page[Constants.qr]
+        p_collection.visible = visible_page[Constants.collection]
+        p_wallet.visible = visible_page[Constants.wallet]
     }
 
-    function pushScreen(screenName) {
+    function pushScreen(screenName, amount) {
         switch(screenName) {
             case "PaymentMethodSelection":
                 changePage(Constants.payment_method_selection)
                 break
             case "SPBPayment":
+                p_spb_payment.selectedAmount = amount
                 changePage(Constants.spb_payment)
                 break
             case "CashPayment":
+                p_cash_payment.selectedAmount = amount
                 changePage(Constants.cash_payment)
                 break
             case "CashlessPayment":
+                p_cashless_payment.selectedAmount = amount
                 changePage(Constants.cashless_payment)
                 break
         }
@@ -131,12 +139,15 @@ ApplicationWindow {
         }
 
         function onShowQR() {
+            changePage(Constants.qr)
         }
 
         function onShowCollection() {
+            changePage(Constants.collection)
         }
 
         function onShowWallet() {
+            changePage(Constants.wallet)
         }
     }
 
@@ -152,7 +163,7 @@ ApplicationWindow {
     }
 
 
-    Session {
+    Single.Session {
         id: p_session
         anchors.fill: parent // Adjusted to fill below the header
         anchors.top: topHeader.bottom // Position below the new header
@@ -162,7 +173,7 @@ ApplicationWindow {
         visible: false
     }
 
-    Error {
+    Single.Error {
         id: p_error
         visible: false
         anchors.fill: parent // Assuming error covers the whole screen
@@ -170,7 +181,7 @@ ApplicationWindow {
         anchors.topMargin: 10
     }
 
-    Initialization {
+    Single.Initialization {
         id: p_initialization
         visible: false
         anchors.fill: parent // Assuming initialization covers the whole screen
@@ -178,34 +189,58 @@ ApplicationWindow {
         anchors.topMargin: 10
     }
 
-    RegistrationScreen {
+    Single.RegistrationScreen {
         id: p_registration_screen
         anchors.fill: parent
         // No top margin needed as it will overlay the header
         visible: false
     }
 
-    LoginScreen {
+    Single.LoginScreen {
         id: p_login_screen
         anchors.fill: parent
         // No top margin needed as it will overlay the header
         visible: false
     }
 
-    PaymentMethodSelection {
+    Payment.PaymentMethodSelection {
         id: p_payment_method_selection
         anchors.fill: parent
         visible: false
     }
 
-    SPBPayment {
+    Payment.SPBPayment {
         id: p_spb_payment
         anchors.fill: parent
         visible: false
     }
 
-    CashPayment {
+    Payment.CashPayment {
         id: p_cash_payment
+        anchors.fill: parent
+        visible: false
+    }
+
+    Payment.CashlessPayment {
+        id: p_cashless_payment
+        anchors.fill: parent
+        visible: false
+    }
+
+    Payment.QR {
+        id: p_qr
+        anchors.fill: parent
+        visible: false
+    }
+
+    Payment.Collection {
+        id: p_collection
+        anchors.fill: parent
+        visible: false
+    }
+
+    Payment.Wallet {
+        id: p_wallet
         anchors.fill: parent
         visible: false
     }

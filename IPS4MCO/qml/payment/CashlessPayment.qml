@@ -2,6 +2,7 @@ import QtQuick 2.4
 import QtQuick.Controls 2.5
 import IPS4MCO 1.0
 import QtQuick.Layouts 1.15
+import "../../src/qml/components" as Components
 
 Item {
     id: root
@@ -56,7 +57,7 @@ Item {
                 }
             }
 
-            YooKassaPayment {
+            Components.YooKassaPayment {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 amount: selectedAmount

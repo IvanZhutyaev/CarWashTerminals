@@ -8,6 +8,7 @@
 #include <QTextStream>
 #include "engine/engine.h"
 #include "accountmanager/accountmanager.h"
+#include "interfacecfg/colorconfig.h"
 #include "yookassa.h"
 #include "qrcodeprovider.h"
 
@@ -64,6 +65,9 @@ int main(int argc, char *argv[]) {
 
     LogManager logManager(appdir + FILE_PATH_LOG);
     Engine engine_backend(appdir, &logManager);
+    colorconfig colorConfig(appdir);
+    if (colorConfig.readConf(logManager))
+        qWarning() << "Используются цвета по умолчанию: не удалось загрузить цветовую схему.";
 
     // Регистрируем провайдер QR-кодов
     QQmlApplicationEngine engine;
@@ -90,6 +94,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("applicationDirPath", appdir);
     engine.rootContext()->setContextProperty("accountManager", engine_backend.accountManager());
     engine.rootContext()->setContextProperty("yooKassa", &yooKassa);
+    engine.rootContext()->setContextProperty("color_cfg", &colorConfig);
     engine.addImportPath(":/imports");
 
 

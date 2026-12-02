@@ -1,7 +1,6 @@
 import QtQuick 2.4
 import QtQuick.Controls 2.5
 import QtQuick.Layouts 1.12
-import "NewStyledButton.qml"
 import IPS4MCO 1.0 // To access backend properties like balance
 
 Item {
