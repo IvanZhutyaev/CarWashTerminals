@@ -7,7 +7,7 @@
 #include <QSqlError>
 #include <QDebug>
 #include <QCryptographicHash>
-#include <QNetworkConfigurationManager>
+#include <QNetworkInformation>
 #include <QHostInfo>
 #include <QVariantList>
 
@@ -74,7 +74,6 @@ private:
     QString hashPassword(const QString &password);
     bool verifyPassword(const QString &password, const QString &storedHash);
 
-    QNetworkConfigurationManager *m_networkConfigManager;
 
     // Temp. private properties for internal use
     QString m_currentUserId;

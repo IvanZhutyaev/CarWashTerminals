@@ -65,7 +65,6 @@ AccountManager::AccountManager(const QString &appDir, QObject *parent) : QObject
                                   : appDir + "local_users.sqlite");
 
     // Network status manager
-    m_networkConfigManager = new QNetworkConfigurationManager(this);
     connect(QNetworkInformation::instance(), &QNetworkInformation::reachabilityChanged,
             this, [this](QNetworkInformation::Reachability reachability) {
                 setIsOnline(reachability == QNetworkInformation::Reachability::Online);
@@ -368,10 +367,9 @@ void AccountManager::logoutUser() {
 }
 
 void AccountManager::checkNetworkStatus() {
-    // This is a basic check. For more robust network status, consider QNetworkAccessManager and pinging a known host.
-    // QNetworkConfigurationManager::isOnline() generally reflects interface status, not necessarily internet reachability.
-    bool online = m_networkConfigManager->isOnline();
-    setIsOnline(online);
+    const QNetworkInformation *information = QNetworkInformation::instance();
+    setIsOnline(information && information->reachability() ==
+                QNetworkInformation::Reachability::Online);
 }
 
 void AccountManager::syncData() {
@@ -574,14 +572,6 @@ void AccountManager::loginUser(const QString& phoneNumber, const QString& passwo
     emit loginStatus(true, "Вход выполнен успешно");
     emit showPersonalAccount();
     closeCentralDatabase();
-}
-
-void AccountManager::showPersonalAccount() {
-    emit showPersonalAccount();
-}
-
-void AccountManager::hidePersonalAccount() {
-    emit hidePersonalAccount();
 }
 
 QVariantList AccountManager::getTopUpHistory() {

@@ -22,6 +22,15 @@ set(APP_SOURCES
     IPS4MCO/interfacecfg/colorconfig.cpp
     IPS4MCO/pilotnt/pilotnt.cpp
     src/yookassa.cpp
+    config_manager/configmanager.cpp
+    config_manager/ibasictype.cpp
+    config_manager/icomplextype.cpp
+    config_manager/itype.cpp
+    config_manager/type/array_t.cpp
+    config_manager/type/bool_t.cpp
+    config_manager/type/int_t.cpp
+    config_manager/type/object_t.cpp
+    config_manager/type/string_t.cpp
 )
 
 set(APP_HEADERS
@@ -59,6 +68,8 @@ add_executable(IPS4MCO
 
 target_include_directories(IPS4MCO PRIVATE
     IPS4MCO
+    config_manager
+    config_manager/type
     include
     qt-qrcode
     qt-qrcode/lib

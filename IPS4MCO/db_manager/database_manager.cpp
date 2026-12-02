@@ -4,7 +4,7 @@
 #include <QSettings>
 #include <QTextStream>
 #include <QDir>
-QMap<QString, QString> loadEnvFile(const QString &path)
+static QMap<QString, QString> loadEnvFile(const QString &path)
 {
     QMap<QString, QString> env;
     QFile file(path);
