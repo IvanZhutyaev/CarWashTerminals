@@ -11,11 +11,21 @@ Item {
     property int selectedAmount: 0
     property string selectedMethod: ""
 
+    onVisibleChanged: {
+        if (visible) {
+            amountSelection.visible = false
+            paymentMethods.visible = true
+            selectedAmount = 0
+            selectedMethod = ""
+        }
+    }
+
     Rectangle {
         anchors.fill: parent
         color: color_cfg.background
 
         Column {
+            id: paymentMethods
             anchors.centerIn: parent
             spacing: 30
 
@@ -33,6 +43,10 @@ Item {
                 width: 400
                 height: 100
                 onClicked: {
+                    if (!accountManager.isLoggedIn) {
+                        loginRequiredDialog.open()
+                        return
+                    }
                     selectedMethod = "card"
                     amountSelection.visible = true
                     paymentMethods.visible = false
@@ -44,6 +58,10 @@ Item {
                 width: 400
                 height: 100
                 onClicked: {
+                    if (!accountManager.isLoggedIn) {
+                        loginRequiredDialog.open()
+                        return
+                    }
                     selectedMethod = "spb"
                     amountSelection.visible = true
                     paymentMethods.visible = false
@@ -51,14 +69,10 @@ Item {
             }
 
             NewStyledButton {
-                buttonText: "НАЛИЧНЫЕ"
+                buttonText: "НАЛИЧНЫЕ\nНЕДОСТУПНЫ"
                 width: 400
                 height: 100
-                onClicked: {
-                    selectedMethod = "cash"
-                    amountSelection.visible = true
-                    paymentMethods.visible = false
-                }
+                enabled: false
             }
 
             NewStyledButton {
@@ -131,14 +145,23 @@ Item {
     function processPayment() {
         switch(selectedMethod) {
             case "card":
-                window.pushScreen("CashlessPayment")
+                window.pushScreen("CashlessPayment", selectedAmount)
                 break
             case "spb":
-                window.pushScreen("SPBPayment")
-                break
-            case "cash":
-                window.pushScreen("CashPayment")
+                window.pushScreen("SPBPayment", selectedAmount)
                 break
         }
+    }
+
+    Dialog {
+        id: loginRequiredDialog
+        title: "Требуется вход"
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label {
+            text: "Войдите в личный кабинет перед пополнением баланса."
+            wrapMode: Text.WordWrap
+        }
+        onAccepted: window.showLoginScreen()
     }
 } 

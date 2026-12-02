@@ -8,6 +8,7 @@
 #include <QTextStream>
 #include <QUuid>
 #include <QRegularExpression>
+#include <QTimer>
 
 namespace {
 QMap<QString, QString> readEnvironmentFile(const QString &appDir)
@@ -49,6 +50,9 @@ QString environmentValue(const QMap<QString, QString> &env, const char *name,
 
 AccountManager::AccountManager(const QString &appDir, QObject *parent) : QObject(parent) {
     const QMap<QString, QString> env = readEnvironmentFile(appDir);
+    m_syncTimer = new QTimer(this);
+    m_syncTimer->setInterval(30000);
+    connect(m_syncTimer, &QTimer::timeout, this, &AccountManager::syncData);
 
     // Central Database (PostgreSQL)
     m_centralDb = QSqlDatabase::addDatabase("QPSQL", "central_db");
@@ -77,6 +81,8 @@ AccountManager::AccountManager(const QString &appDir, QObject *parent) : QObject
     openCentralDatabase();
     openLocalDatabase();
     createTables(); // Create tables in both databases if they don't exist
+    if (m_isOnline)
+        syncData();
 }
 
 AccountManager::~AccountManager() {
@@ -118,11 +124,14 @@ void AccountManager::setIsOnline(bool online) {
     m_isOnline = online;
     emit networkStatusChanged(m_isOnline);
     if (!m_isOnline) {
+        m_syncTimer->stop();
         setRegistrationMessage("Регистрация временно недоступна");
         setLoginMessage("Вход временно недоступен");
     } else {
         setRegistrationMessage(""); // Clear message if online
         setLoginMessage(""); // Clear message if online
+        m_syncTimer->start();
+        QTimer::singleShot(0, this, &AccountManager::syncData);
     }
 }
 
@@ -218,6 +227,27 @@ void AccountManager::createTables() {
             qDebug() << "Top-ups table ensured in local DB.";
         }
     }
+
+    if (openCentralDatabase()) {
+        QSqlQuery query(m_centralDb);
+        if (!query.exec("CREATE TABLE IF NOT EXISTS payment_credits ("
+                        "payment_id TEXT PRIMARY KEY, "
+                        "phone_number VARCHAR(20) NOT NULL, "
+                        "amount INTEGER NOT NULL, "
+                        "timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"))
+            qWarning() << "Error creating payment_credits table in central DB:" << query.lastError().text();
+    }
+
+    if (openLocalDatabase()) {
+        QSqlQuery query(m_localDb);
+        if (!query.exec("CREATE TABLE IF NOT EXISTS payment_credits ("
+                        "payment_id TEXT PRIMARY KEY, "
+                        "phone_number TEXT NOT NULL, "
+                        "amount INTEGER NOT NULL, "
+                        "timestamp DATETIME DEFAULT CURRENT_TIMESTAMP, "
+                        "synced INTEGER NOT NULL DEFAULT 0)"))
+            qWarning() << "Error creating payment_credits table in local DB:" << query.lastError().text();
+    }
 }
 
 QString AccountManager::hashPassword(const QString &password) {
@@ -253,6 +283,7 @@ bool AccountManager::verifyPassword(const QString &password, const QString &stor
 }
 
 void AccountManager::registerUser(const QString &phoneNumber, const QString &password) {
+    createTables();
     if (!m_isOnline) {
         bool ok;
         password.toLongLong(&ok);
@@ -362,6 +393,7 @@ void AccountManager::logoutUser() {
     setLoggedIn(false);
     setCurrentBalance("0");
     m_currentUserId = "";
+    m_currentPhoneNumber = "";
     setLoginMessage("Вы вышли из личного кабинета.");
     emit hidePersonalAccount(); // Signal to hide personal account view
 }
@@ -373,144 +405,335 @@ void AccountManager::checkNetworkStatus() {
 }
 
 void AccountManager::syncData() {
-    // Пример синхронизации: переносим все локальные пополнения в центральную БД при восстановлении связи
-    if (!m_isOnline) return;
-    if (!openCentralDatabase() || !openLocalDatabase()) return;
-    QSqlQuery localQuery(m_localDb);
-    localQuery.prepare("SELECT user_id, amount, timestamp FROM top_ups");
-    if (localQuery.exec()) {
-        while (localQuery.next()) {
-            int userId = localQuery.value(0).toInt();
-            int amount = localQuery.value(1).toInt();
-            QDateTime timestamp = localQuery.value(2).toDateTime();
-            // Добавляем в центральную БД, если такой записи нет
-            QSqlQuery checkQuery(m_centralDb);
-            checkQuery.prepare("SELECT COUNT(*) FROM top_ups WHERE user_id = :user_id AND amount = :amount AND timestamp = :timestamp");
-            checkQuery.bindValue(":user_id", userId);
-            checkQuery.bindValue(":amount", amount);
-            checkQuery.bindValue(":timestamp", timestamp);
-            if (checkQuery.exec() && checkQuery.next() && checkQuery.value(0).toInt() == 0) {
-                QSqlQuery insertQuery(m_centralDb);
-                insertQuery.prepare("INSERT INTO top_ups (user_id, amount, timestamp) VALUES (:user_id, :amount, :timestamp)");
-                insertQuery.bindValue(":user_id", userId);
-                insertQuery.bindValue(":amount", amount);
-                insertQuery.bindValue(":timestamp", timestamp);
-                insertQuery.exec();
-            }
-        }
+    if (!m_isOnline || !openCentralDatabase())
+        return;
+    if (!openLocalDatabase()) {
+        closeCentralDatabase();
+        return;
     }
-    closeCentralDatabase();
-    closeLocalDatabase();
-    qDebug() << "Synchronization completed.";
-}
+    createTables();
 
-void AccountManager::updateBalance(int amount) {
-    if (!m_isLoggedIn || m_currentUserId.isEmpty()) {
-        setLoginMessage("Ошибка: пользователь не авторизован");
-        emit loginStatus(false, m_loginMessage);
+    struct PendingCredit {
+        QString paymentId;
+        QString phone;
+        int amount;
+        QDateTime timestamp;
+    };
+    QList<PendingCredit> pendingCredits;
+    QSqlQuery localCredits(m_localDb);
+    if (!localCredits.exec("SELECT payment_id, phone_number, amount, timestamp "
+                           "FROM payment_credits WHERE synced = 0")) {
+        qWarning() << "Unable to read pending payment credits:" << localCredits.lastError().text();
+        closeCentralDatabase();
+        closeLocalDatabase();
         return;
     }
-    if (amount <= 0) {
-        setLoginMessage("Сумма пополнения должна быть больше нуля");
-        emit loginStatus(false, m_loginMessage);
+    QMap<QString, int> pendingAmountsByPhone;
+    while (localCredits.next()) {
+        PendingCredit credit {localCredits.value(0).toString(), localCredits.value(1).toString(),
+                              localCredits.value(2).toInt(), localCredits.value(3).toDateTime()};
+        pendingCredits.append(credit);
+        pendingAmountsByPhone[credit.phone] += credit.amount;
+    }
+    localCredits.finish();
+
+    QSqlQuery localUsers(m_localDb);
+    if (!localUsers.exec("SELECT phone_number, password_hash, balance FROM users")) {
+        qWarning() << "Unable to read local users for synchronization:" << localUsers.lastError().text();
+        closeCentralDatabase();
+        closeLocalDatabase();
         return;
     }
-    if (!m_isOnline) {
-        if (openLocalDatabase()) {
-            m_localDb.transaction();
-            QSqlQuery update(m_localDb);
-            update.prepare("UPDATE users SET balance = balance + :amount WHERE id = :id");
-            update.bindValue(":amount", amount);
-            update.bindValue(":id", m_currentUserId);
-            if (update.exec()) {
-                QSqlQuery history(m_localDb);
-                history.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:id, :amount)");
-                history.bindValue(":id", m_currentUserId);
-                history.bindValue(":amount", amount);
-                if (history.exec() && m_localDb.commit()) {
-                    QSqlQuery balance(m_localDb);
-                    balance.prepare("SELECT balance FROM users WHERE id = :id");
-                    balance.bindValue(":id", m_currentUserId);
-                    if (balance.exec() && balance.next())
-                        setCurrentBalance(balance.value(0).toString());
-                    closeLocalDatabase();
-                    setLoginMessage("");
-                    emit loginStatus(true, "Баланс пополнен локально");
-                    return;
+    while (localUsers.next()) {
+        QSqlQuery remoteUser(m_centralDb);
+        remoteUser.prepare("INSERT INTO users (phone_number, password_hash, balance) "
+                           "VALUES (:phone, :password, :balance) "
+                           "ON CONFLICT (phone_number) DO NOTHING");
+        remoteUser.bindValue(":phone", localUsers.value(0));
+        remoteUser.bindValue(":password", localUsers.value(1));
+        const QString phone = localUsers.value(0).toString();
+        const int localBalance = localUsers.value(2).toInt();
+        const int pendingAmount = pendingAmountsByPhone.value(phone);
+        if (pendingAmount > localBalance)
+            qWarning() << "Pending payment total exceeds local balance for account" << phone;
+        remoteUser.bindValue(":balance", qMax(0, localBalance - pendingAmount));
+        if (!remoteUser.exec())
+            qWarning() << "Unable to synchronize local user:" << remoteUser.lastError().text();
+    }
+    localUsers.finish();
+
+    for (const PendingCredit &credit : pendingCredits) {
+        if (!m_centralDb.transaction()) {
+            qWarning() << "Unable to start payment synchronization transaction:" << m_centralDb.lastError().text();
+            break;
+        }
+
+        QSqlQuery receipt(m_centralDb);
+        receipt.prepare("INSERT INTO payment_credits (payment_id, phone_number, amount, timestamp) "
+                        "VALUES (:payment_id, :phone, :amount, :timestamp) "
+                        "ON CONFLICT (payment_id) DO NOTHING");
+        receipt.bindValue(":payment_id", credit.paymentId);
+        receipt.bindValue(":phone", credit.phone);
+        receipt.bindValue(":amount", credit.amount);
+        receipt.bindValue(":timestamp", credit.timestamp);
+        if (!receipt.exec()) {
+            qWarning() << "Unable to synchronize payment receipt:" << receipt.lastError().text();
+            m_centralDb.rollback();
+            continue;
+        }
+
+        bool validReceipt = true;
+        if (receipt.numRowsAffected() > 0) {
+            QSqlQuery update(m_centralDb);
+            update.prepare("UPDATE users SET balance = balance + :amount WHERE phone_number = :phone");
+            update.bindValue(":amount", credit.amount);
+            update.bindValue(":phone", credit.phone);
+            if (!update.exec() || update.numRowsAffected() != 1) {
+                qWarning() << "Unable to apply synchronized payment to user:" << update.lastError().text();
+                validReceipt = false;
+            } else {
+                QSqlQuery history(m_centralDb);
+                history.prepare("INSERT INTO top_ups (user_id, amount, timestamp) "
+                                "SELECT id, :amount, :timestamp FROM users WHERE phone_number = :phone");
+                history.bindValue(":amount", credit.amount);
+                history.bindValue(":timestamp", credit.timestamp);
+                history.bindValue(":phone", credit.phone);
+                if (!history.exec() || history.numRowsAffected() != 1) {
+                    qWarning() << "Unable to record synchronized payment history:" << history.lastError().text();
+                    validReceipt = false;
                 }
             }
+        } else {
+            QSqlQuery existing(m_centralDb);
+            existing.prepare("SELECT phone_number, amount FROM payment_credits WHERE payment_id = :payment_id");
+            existing.bindValue(":payment_id", credit.paymentId);
+            validReceipt = existing.exec() && existing.next() &&
+                           existing.value(0).toString() == credit.phone &&
+                           existing.value(1).toInt() == credit.amount;
+            existing.finish();
+        }
+
+        if (validReceipt && m_centralDb.commit()) {
+            QSqlQuery markSynced(m_localDb);
+            markSynced.prepare("UPDATE payment_credits SET synced = 1 WHERE payment_id = :payment_id");
+            markSynced.bindValue(":payment_id", credit.paymentId);
+            if (!markSynced.exec())
+                qWarning() << "Unable to mark payment as synchronized:" << markSynced.lastError().text();
+        } else {
+            m_centralDb.rollback();
+            if (!validReceipt)
+                qWarning() << "Payment receipt conflicts with central record:" << credit.paymentId;
+        }
+    }
+
+    closeCentralDatabase();
+    closeLocalDatabase();
+    qDebug() << "Offline account data synchronization completed.";
+}
+
+bool AccountManager::updateBalance(int amount, const QString &paymentId) {
+    auto finish = [this, &paymentId](bool success, const QString &message) {
+        setLoginMessage(success ? QString() : message);
+        emit loginStatus(success, message);
+        emit paymentCreditFinished(paymentId, success, message);
+        return success;
+    };
+    if (!m_isLoggedIn || m_currentPhoneNumber.isEmpty()) {
+        return finish(false, "Ошибка: пользователь не авторизован");
+    }
+    if (amount <= 0 || paymentId.isEmpty() ||
+        !QRegularExpression("^[A-Za-z0-9_-]{1,128}$").match(paymentId).hasMatch()) {
+        return finish(false, "Некорректная сумма или идентификатор платежа");
+    }
+    createTables();
+
+    auto applyLocalCredit = [this, amount, &paymentId]() {
+        if (!openLocalDatabase())
+            return false;
+        if (!m_localDb.transaction()) {
+            closeLocalDatabase();
+            return false;
+        }
+        QSqlQuery existing(m_localDb);
+        existing.prepare("SELECT phone_number, amount FROM payment_credits WHERE payment_id = :payment_id");
+        existing.bindValue(":payment_id", paymentId);
+        if (!existing.exec()) {
+            qWarning() << "Unable to check local payment idempotency:" << existing.lastError().text();
             m_localDb.rollback();
             closeLocalDatabase();
+            return false;
         }
-        setLoginMessage("Не удалось сохранить пополнение локально.");
-        emit loginStatus(false, m_loginMessage);
-        return;
-    }
-    if (!openCentralDatabase()) {
-        setLoginMessage("Ошибка пополнения: не удалось подключиться к серверу базы данных.");
-        emit loginStatus(false, m_loginMessage);
-        return;
-    }
-    if (!m_centralDb.transaction()) {
-        setLoginMessage("Не удалось начать транзакцию пополнения");
-        emit loginStatus(false, m_loginMessage);
-        closeCentralDatabase();
-        return;
+        if (existing.next()) {
+            const bool sameCredit = existing.value(0).toString() == m_currentPhoneNumber &&
+                                    existing.value(1).toInt() == amount;
+            existing.finish();
+            m_localDb.rollback();
+            closeLocalDatabase();
+            return sameCredit;
+        }
+        existing.finish();
+
+        QSqlQuery receipt(m_localDb);
+        receipt.prepare("INSERT INTO payment_credits (payment_id, phone_number, amount, synced) "
+                        "VALUES (:payment_id, :phone, :amount, 0)");
+        receipt.bindValue(":payment_id", paymentId);
+        receipt.bindValue(":phone", m_currentPhoneNumber);
+        receipt.bindValue(":amount", amount);
+        QSqlQuery update(m_localDb);
+        update.prepare("UPDATE users SET balance = balance + :amount WHERE phone_number = :phone");
+        update.bindValue(":amount", amount);
+        update.bindValue(":phone", m_currentPhoneNumber);
+        QSqlQuery history(m_localDb);
+        history.prepare("INSERT INTO top_ups (user_id, amount) "
+                        "SELECT id, :amount FROM users WHERE phone_number = :phone");
+        history.bindValue(":amount", amount);
+        history.bindValue(":phone", m_currentPhoneNumber);
+        if (!receipt.exec()) {
+            qWarning() << "Unable to save local payment receipt:" << receipt.lastError().text();
+            m_localDb.rollback();
+            closeLocalDatabase();
+            return false;
+        }
+        if (!update.exec() || update.numRowsAffected() != 1) {
+            qWarning() << "Unable to update local balance:" << update.lastError().text();
+            m_localDb.rollback();
+            closeLocalDatabase();
+            return false;
+        }
+        if (!history.exec() || history.numRowsAffected() != 1) {
+            qWarning() << "Unable to save local payment history:" << history.lastError().text();
+            m_localDb.rollback();
+            closeLocalDatabase();
+            return false;
+        }
+        QSqlQuery balance(m_localDb);
+        balance.prepare("SELECT balance FROM users WHERE phone_number = :phone");
+        balance.bindValue(":phone", m_currentPhoneNumber);
+        const bool gotBalance = balance.exec() && balance.next();
+        const QString newBalance = gotBalance ? balance.value(0).toString() : QString();
+        balance.finish();
+        if (!gotBalance || !m_localDb.commit()) {
+            m_localDb.rollback();
+            closeLocalDatabase();
+            return false;
+        }
+        setCurrentBalance(newBalance);
+        closeLocalDatabase();
+        return true;
+    };
+
+    if (!m_isOnline || !openCentralDatabase()) {
+        const bool saved = applyLocalCredit();
+        return finish(saved, saved ? "Баланс пополнен локально и ожидает синхронизации"
+                                   : "Не удалось сохранить подтверждённый платёж.");
     }
 
-    QSqlQuery query(m_centralDb);
-    query.prepare("UPDATE users SET balance = balance + :amount WHERE id = :id");
-    query.bindValue(":amount", amount);
-    query.bindValue(":id", m_currentUserId);
-    if (!query.exec()) {
-        setLoginMessage("Ошибка пополнения: " + query.lastError().text());
-        emit loginStatus(false, m_loginMessage);
+    if (!m_centralDb.transaction()) {
+        const QString message = "Не удалось начать транзакцию пополнения";
+        closeCentralDatabase();
+        return finish(false, message);
+    }
+    QSqlQuery receipt(m_centralDb);
+    receipt.prepare("INSERT INTO payment_credits (payment_id, phone_number, amount) "
+                    "VALUES (:payment_id, :phone, :amount)");
+    receipt.bindValue(":payment_id", paymentId);
+    receipt.bindValue(":phone", m_currentPhoneNumber);
+    receipt.bindValue(":amount", amount);
+    if (!receipt.exec()) {
+        m_centralDb.rollback();
+        QSqlQuery existing(m_centralDb);
+        existing.prepare("SELECT phone_number, amount FROM payment_credits WHERE payment_id = :payment_id");
+        existing.bindValue(":payment_id", paymentId);
+        const bool alreadyCredited = existing.exec() && existing.next() &&
+                                     existing.value(0).toString() == m_currentPhoneNumber &&
+                                     existing.value(1).toInt() == amount;
+        existing.finish();
+        closeCentralDatabase();
+        if (alreadyCredited)
+            return finish(true, "Этот платёж уже был зачислен");
+        return finish(false, "Не удалось зарегистрировать платёж: " + receipt.lastError().text());
+    }
+
+    QSqlQuery update(m_centralDb);
+    update.prepare("UPDATE users SET balance = balance + :amount WHERE phone_number = :phone");
+    update.bindValue(":amount", amount);
+    update.bindValue(":phone", m_currentPhoneNumber);
+    QSqlQuery history(m_centralDb);
+    history.prepare("INSERT INTO top_ups (user_id, amount) "
+                    "SELECT id, :amount FROM users WHERE phone_number = :phone");
+    history.bindValue(":amount", amount);
+    history.bindValue(":phone", m_currentPhoneNumber);
+    QSqlQuery balance(m_centralDb);
+    balance.prepare("SELECT balance FROM users WHERE phone_number = :phone");
+    balance.bindValue(":phone", m_currentPhoneNumber);
+    QString transactionError;
+    if (!update.exec()) {
+        transactionError = "Ошибка обновления баланса: " + update.lastError().text();
+    } else if (update.numRowsAffected() != 1) {
+        transactionError = "Пользователь не найден в центральной базе данных";
+    } else if (!history.exec()) {
+        transactionError = "Ошибка записи истории платежа: " + history.lastError().text();
+    } else if (history.numRowsAffected() != 1) {
+        transactionError = "Не удалось связать платёж с записью пользователя";
+    } else if (!balance.exec() || !balance.next()) {
+        transactionError = "Не удалось получить новый баланс: " + balance.lastError().text();
+    }
+    if (!transactionError.isEmpty()) {
         m_centralDb.rollback();
         closeCentralDatabase();
-        return;
+        return finish(false, transactionError);
     }
-    // Добавляем запись в историю пополнений
-    QSqlQuery historyQuery(m_centralDb);
-    historyQuery.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:user_id, :amount)");
-    historyQuery.bindValue(":user_id", m_currentUserId);
-    historyQuery.bindValue(":amount", amount);
-    if (!historyQuery.exec()) {
-        setLoginMessage("Ошибка записи истории пополнения");
-        emit loginStatus(false, m_loginMessage);
-        m_centralDb.rollback();
-        closeCentralDatabase();
-        return;
-    }
-    // Получаем новый баланс
-    QSqlQuery balanceQuery(m_centralDb);
-    balanceQuery.prepare("SELECT balance FROM users WHERE id = :id");
-    balanceQuery.bindValue(":id", m_currentUserId);
-    if (balanceQuery.exec() && balanceQuery.next()) {
-        setCurrentBalance(balanceQuery.value(0).toString());
-    }
+    const QString newBalance = balance.value(0).toString();
+    balance.finish();
     if (!m_centralDb.commit()) {
+        const QString message = "Ошибка подтверждения пополнения: " + m_centralDb.lastError().text();
         m_centralDb.rollback();
-        setLoginMessage("Ошибка подтверждения пополнения");
-        emit loginStatus(false, m_loginMessage);
         closeCentralDatabase();
-        return;
+        return finish(false, message);
     }
+    setCurrentBalance(newBalance);
 
     if (openLocalDatabase()) {
-        QSqlQuery localHistory(m_localDb);
-        localHistory.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:user_id, :amount)");
-        localHistory.bindValue(":user_id", m_currentUserId);
-        localHistory.bindValue(":amount", amount);
-        localHistory.exec();
-        closeLocalDatabase();
+        if (!m_localDb.transaction()) {
+            qWarning() << "Unable to start local account cache transaction:" << m_localDb.lastError().text();
+            closeLocalDatabase();
+        } else {
+            QSqlQuery localUser(m_localDb);
+            localUser.prepare("UPDATE users SET balance = :balance WHERE phone_number = :phone");
+            localUser.bindValue(":balance", newBalance);
+            localUser.bindValue(":phone", m_currentPhoneNumber);
+            QSqlQuery localReceipt(m_localDb);
+            localReceipt.prepare("INSERT OR IGNORE INTO payment_credits "
+                                 "(payment_id, phone_number, amount, synced) VALUES (:id, :phone, :amount, 1)");
+            localReceipt.bindValue(":id", paymentId);
+            localReceipt.bindValue(":phone", m_currentPhoneNumber);
+            localReceipt.bindValue(":amount", amount);
+            if (localUser.exec() && localReceipt.exec()) {
+                if (localReceipt.numRowsAffected() > 0) {
+                    QSqlQuery localHistory(m_localDb);
+                    localHistory.prepare("INSERT INTO top_ups (user_id, amount) "
+                                         "SELECT id, :amount FROM users WHERE phone_number = :phone");
+                    localHistory.bindValue(":amount", amount);
+                    localHistory.bindValue(":phone", m_currentPhoneNumber);
+                    if (!localHistory.exec())
+                        qWarning() << "Unable to cache payment history:" << localHistory.lastError().text();
+                }
+                if (!m_localDb.commit())
+                    qWarning() << "Unable to commit local account cache:" << m_localDb.lastError().text();
+            } else {
+                qWarning() << "Unable to cache credited payment:" << localUser.lastError().text()
+                           << localReceipt.lastError().text();
+                m_localDb.rollback();
+            }
+            closeLocalDatabase();
+        }
     }
-
-    setLoginMessage("");
-    emit loginStatus(true, "Баланс успешно пополнен");
     closeCentralDatabase();
+    return finish(true, "Баланс успешно пополнен");
 }
 
 void AccountManager::loginUser(const QString& phoneNumber, const QString& password) {
+    createTables();
     if (!m_isOnline) {
         if (openLocalDatabase()) {
             QSqlQuery query(m_localDb);
@@ -519,6 +742,7 @@ void AccountManager::loginUser(const QString& phoneNumber, const QString& passwo
             if (query.exec() && query.next()) {
                 if (verifyPassword(password, query.value(2).toString())) {
                     m_currentUserId = query.value(0).toString();
+                    m_currentPhoneNumber = phoneNumber.trimmed();
                     setLoggedIn(true);
                     setCurrentBalance(query.value(1).toString());
                     setLoginMessage("");
@@ -566,9 +790,23 @@ void AccountManager::loginUser(const QString& phoneNumber, const QString& passwo
         migrateQuery.exec();
     }
     m_currentUserId = QString::number(userId);
+    m_currentPhoneNumber = normalizedPhone;
     setLoggedIn(true);
     setCurrentBalance(QString::number(balance));
     setLoginMessage("");
+    if (openLocalDatabase()) {
+        QSqlQuery localUser(m_localDb);
+        localUser.prepare("INSERT INTO users (phone_number, password_hash, balance) "
+                          "VALUES (:phone, :password, :balance) "
+                          "ON CONFLICT(phone_number) DO UPDATE SET "
+                          "password_hash = excluded.password_hash, balance = excluded.balance");
+        localUser.bindValue(":phone", normalizedPhone);
+        localUser.bindValue(":password", storedHash);
+        localUser.bindValue(":balance", balance);
+        if (!localUser.exec())
+            qWarning() << "Unable to cache authenticated account locally:" << localUser.lastError().text();
+        closeLocalDatabase();
+    }
     emit loginStatus(true, "Вход выполнен успешно");
     emit showPersonalAccount();
     closeCentralDatabase();
@@ -576,13 +814,16 @@ void AccountManager::loginUser(const QString& phoneNumber, const QString& passwo
 
 QVariantList AccountManager::getTopUpHistory() {
     QVariantList historyList;
-    if (m_currentUserId.isEmpty()) return historyList;
+    if (m_currentPhoneNumber.isEmpty()) return historyList;
     bool useCentral = m_isOnline && openCentralDatabase();
+    if (!useCentral && !openLocalDatabase())
+        return historyList;
     QSqlDatabase db = useCentral ? m_centralDb : m_localDb;
-    if (!db.isOpen()) return historyList;
     QSqlQuery query(db);
-    query.prepare("SELECT amount, timestamp FROM top_ups WHERE user_id = :user_id ORDER BY timestamp DESC");
-    query.bindValue(":user_id", m_currentUserId);
+    query.prepare("SELECT top_ups.amount, top_ups.timestamp "
+                  "FROM top_ups JOIN users ON users.id = top_ups.user_id "
+                  "WHERE users.phone_number = :phone ORDER BY top_ups.timestamp DESC");
+    query.bindValue(":phone", m_currentPhoneNumber);
     if (query.exec()) {
         while (query.next()) {
             QVariantMap record;
@@ -591,6 +832,9 @@ QVariantList AccountManager::getTopUpHistory() {
             historyList.append(record);
         }
     }
-    if (useCentral) closeCentralDatabase();
+    if (useCentral)
+        closeCentralDatabase();
+    else
+        closeLocalDatabase();
     return historyList;
 }

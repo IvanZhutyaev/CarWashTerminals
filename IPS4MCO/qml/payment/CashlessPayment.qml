@@ -21,7 +21,7 @@ Item {
 
             Label {
                 Layout.fillWidth: true
-                text: "ПРИЛОЖИТЕ КАРТУ"
+                text: "ОПЛАТА БАНКОВСКОЙ КАРТОЙ"
                 font.pixelSize: 48
                 font.family: Constants.fontFamily
                 font.weight: Font.ExtraBold
@@ -38,23 +38,14 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
             }
 
-            Rectangle {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 300
-                Layout.preferredHeight: 200
-                color: color_cfg.background
-                border.color: color_cfg.first
-                border.width: 2
-                radius: 10
-
-                Label {
-                    anchors.centerIn: parent
-                    text: "ПРИЛОЖИТЕ\nКАРТУ\nСЮДА"
-                    font.pixelSize: 24
-                    font.family: Constants.fontFamily
-                    color: color_cfg.first
-                    horizontalAlignment: Text.AlignHCenter
-                }
+            Label {
+                Layout.fillWidth: true
+                text: "Безопасная страница оплаты откроется во внешнем браузере."
+                font.pixelSize: 24
+                font.family: Constants.fontFamily
+                color: color_cfg.first
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
             }
 
             Components.YooKassaPayment {
@@ -62,9 +53,9 @@ Item {
                 Layout.fillHeight: true
                 amount: selectedAmount
                 description: "Пополнение баланса"
+                active: root.visible
 
-                onPaymentCompleted: {
-                    backend.updateBalance(selectedAmount)
+                onPaymentCompleted: function(paymentId) {
                     window.popScreen()
                 }
 

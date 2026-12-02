@@ -52,8 +52,6 @@ public:
     bool ispause_free() const;
     AccountManager* accountManager() const { return m_accountManager; }
 
-    Q_INVOKABLE void updateBalance(int amount);
-
 signals:
     void showInitialization(int state, QString text = "");
     void showError(int error, QString text = "");

@@ -9,8 +9,12 @@ Rectangle {
     property string description: ""
     property string paymentId: ""
     property bool isProcessing: false
+    property bool paymentCredited: false
+    property bool creditErrorShown: false
+    property bool statusErrorShown: false
+    property bool active: true
 
-    signal paymentCompleted()
+    signal paymentCompleted(string paymentId)
     signal paymentFailed(string error)
     signal backClicked()
 
@@ -44,10 +48,13 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 50
             text: "Оплатить"
-            enabled: !isProcessing
+            enabled: !isProcessing && paymentId === ""
             onClicked: {
+                root.paymentCredited = false
+                root.creditErrorShown = false
+                root.statusErrorShown = false
                 isProcessing = true
-                yooKassa.createPayment(amount, description)
+                yooKassa.createPayment(amount, description, "bank_card")
             }
         }
 
@@ -55,34 +62,63 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 50
             text: "Назад"
-            enabled: !isProcessing
+            enabled: !isProcessing && paymentId === ""
             onClicked: backClicked()
         }
     }
 
     Connections {
         target: yooKassa
+        enabled: root.active
 
         function onPaymentCreated(paymentUrl, paymentId) {
             root.paymentId = paymentId
             Qt.openUrlExternally(paymentUrl)
         }
 
-        function onPaymentStatusReceived(status) {
-            isProcessing = false
-            if (status === "succeeded") {
-                paymentCompleted()
-            } else if (status === "canceled") {
+        function onPaymentStatusReceived(paymentId, status) {
+            if (paymentId !== root.paymentId)
+                return
+            root.statusErrorShown = false
+            if (status === "canceled") {
+                isProcessing = false
+                root.paymentId = ""
                 paymentFailed("Платеж отменен")
-            } else if (status === "pending") {
-                // Продолжаем проверять статус
-                yooKassa.checkPaymentStatus(paymentId)
             }
         }
 
         function onErrorOccurred(message) {
-            isProcessing = false
-            paymentFailed(message)
+            if (root.active && !root.statusErrorShown) {
+                root.statusErrorShown = true
+                isProcessing = root.paymentId !== ""
+                paymentFailed(message)
+            }
         }
+    }
+
+    Connections {
+        target: accountManager
+        enabled: root.active
+
+        function onPaymentCreditFinished(paymentId, success, message) {
+            if (paymentId !== root.paymentId)
+                return
+            if (success) {
+                root.paymentCredited = true
+                isProcessing = false
+                paymentCompleted(paymentId)
+                root.paymentId = ""
+            } else if (!root.creditErrorShown) {
+                root.creditErrorShown = true
+                paymentFailed(message)
+            }
+        }
+    }
+
+    Timer {
+        interval: 3000
+        repeat: true
+        running: root.active && root.paymentId !== "" && !root.paymentCredited
+        onTriggered: yooKassa.checkPaymentStatus(root.paymentId)
     }
 } 

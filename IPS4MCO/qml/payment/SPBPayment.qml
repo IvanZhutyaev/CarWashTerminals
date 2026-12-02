@@ -11,6 +11,22 @@ Item {
     property string paymentId: ""
     property string qrUrl: ""
     property bool isProcessing: false
+    property bool paymentCredited: false
+    property bool paymentCanceled: false
+    property bool creditErrorShown: false
+    property bool statusErrorShown: false
+
+    onVisibleChanged: {
+        if (visible && paymentId === "" && selectedAmount > 0) {
+            isProcessing = true
+            paymentCanceled = false
+            creditErrorShown = false
+            statusErrorShown = false
+            yooKassa.createPayment(selectedAmount, "Пополнение баланса через СПБ", "sbp")
+        } else if (!visible) {
+            statusTimer.stop()
+        }
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -42,7 +58,7 @@ Item {
 
             Label {
                 Layout.fillWidth: true
-                text: "ПРИЛОЖИТЕ КАРТУ\nИЛИ ОТСКАНИРУЙТЕ QR-КОД"
+                text: "ОТСКАНИРУЙТЕ QR-КОД ТЕЛЕФОНОМ,\nЗАТЕМ ВЫБЕРИТЕ БАНК ДЛЯ ОПЛАТЫ"
                 font.pixelSize: 36
                 font.family: Constants.fontFamily
                 font.weight: Font.Bold
@@ -65,57 +81,28 @@ Item {
                 source: "image://qr/" + encodeURIComponent(qrUrl)
             }
 
-            Label {
-                Layout.fillWidth: true
-                text: "ИЛИ"
-                font.pixelSize: 24
-                font.family: Constants.fontFamily
-                color: color_cfg.first
-                horizontalAlignment: Text.AlignHCenter
-                visible: !isProcessing && qrUrl !== ""
-            }
-
-            Rectangle {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 300
-                Layout.preferredHeight: 200
-                color: color_cfg.background
-                border.color: color_cfg.first
-                border.width: 2
-                radius: 10
-
-                Label {
-                    anchors.centerIn: parent
-                    text: "ПРИЛОЖИТЕ\nКАРТУ\nСЮДА"
-                    font.pixelSize: 24
-                    font.family: Constants.fontFamily
-                    color: color_cfg.first
-                    horizontalAlignment: Text.AlignHCenter
-                }
-            }
-
             NewStyledButton {
                 Layout.alignment: Qt.AlignHCenter
                 buttonText: "НАЗАД"
                 width: 400
                 height: 100
+                enabled: !isProcessing && (paymentId === "" || paymentCanceled)
                 onClicked: {
+                    paymentId = ""
+                    qrUrl = ""
+                    paymentCredited = false
+                    paymentCanceled = false
                     window.popScreen()
                 }
             }
         }
     }
 
-    Component.onCompleted: {
-        isProcessing = true
-        yooKassa.createPayment(selectedAmount, "Пополнение баланса через СПБ")
-    }
-
     Timer {
         id: statusTimer
         interval: 3000
         repeat: true
-        running: paymentId !== ""
+        running: root.visible && paymentId !== "" && !paymentCredited && !paymentCanceled
         onTriggered: {
             yooKassa.checkPaymentStatus(paymentId)
         }
@@ -123,6 +110,7 @@ Item {
 
     Connections {
         target: yooKassa
+        enabled: root.visible
 
         function onPaymentCreated(paymentUrl, paymentId) {
             root.qrUrl = paymentUrl
@@ -130,17 +118,46 @@ Item {
             isProcessing = false
         }
 
-        function onPaymentStatusReceived(status) {
-            if (status === "succeeded") {
-                backend.updateBalance(selectedAmount)
-                window.popScreen()
+        function onPaymentStatusReceived(paymentId, status) {
+            if (paymentId !== root.paymentId)
+                return
+            root.statusErrorShown = false
+            if (status === "canceled") {
+                statusTimer.stop()
+                isProcessing = false
+                paymentCanceled = true
+                errorDialog.text = "Платеж отменен."
+                errorDialog.open()
             }
         }
 
         function onErrorOccurred(error) {
-            isProcessing = false
-            errorDialog.text = error
-            errorDialog.open()
+            isProcessing = paymentId === ""
+            if (!root.statusErrorShown) {
+                root.statusErrorShown = true
+                errorDialog.text = error
+                errorDialog.open()
+            }
+        }
+    }
+
+    Connections {
+        target: accountManager
+        enabled: root.visible
+
+        function onPaymentCreditFinished(paymentId, success, message) {
+            if (paymentId !== root.paymentId)
+                return
+            if (success) {
+                paymentCredited = true
+                root.paymentId = ""
+                root.qrUrl = ""
+                window.popScreen()
+            } else if (!root.creditErrorShown) {
+                root.creditErrorShown = true
+                errorDialog.text = message
+                errorDialog.open()
+            }
         }
     }
 

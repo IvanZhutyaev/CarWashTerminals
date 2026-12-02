@@ -4,6 +4,7 @@
 #include <QtQuickControls2/QQuickStyle>
 #include <QtQuick/QQuickView>
 #include <QFile>
+#include <QProcessEnvironment>
 #include <QSettings>
 #include <QTextStream>
 #include "engine/engine.h"
@@ -18,10 +19,7 @@ QMap<QString, QString> loadEnvFile(const QString &path)
     QMap<QString,QString> env;
     QFile file(path);
     if(!file.open(QIODevice::ReadOnly | QIODevice::Text))
-    {
-        qWarning() << "Не удалось открыть .env файл !";
         return env;
-    }
 
     QTextStream in(&file);
     while (!in.atEnd())
@@ -87,12 +85,16 @@ int main(int argc, char *argv[]) {
     }
     // Создаем и настраиваем экземпляр YooKassa
     YooKassa yooKassa;
-    yooKassa.setShopId(env["YOO_MONEY_SHOP_ID"]);
-    yooKassa.setSecretKey(env["YOO_MONEY_API_KEY"]);
+    const QProcessEnvironment processEnvironment = QProcessEnvironment::systemEnvironment();
+    yooKassa.setShopId(processEnvironment.value("YOO_MONEY_SHOP_ID", env.value("YOO_MONEY_SHOP_ID")));
+    yooKassa.setSecretKey(processEnvironment.value("YOO_MONEY_API_KEY", env.value("YOO_MONEY_API_KEY")));
+    yooKassa.setReturnUrl(processEnvironment.value("YOO_MONEY_RETURN_URL", env.value("YOO_MONEY_RETURN_URL")));
+    AccountManager *accountManager = engine_backend.accountManager();
+    yooKassa.setAccountManager(accountManager);
 
     engine.rootContext()->setContextProperty("backend", &engine_backend);
     engine.rootContext()->setContextProperty("applicationDirPath", appdir);
-    engine.rootContext()->setContextProperty("accountManager", engine_backend.accountManager());
+    engine.rootContext()->setContextProperty("accountManager", accountManager);
     engine.rootContext()->setContextProperty("yooKassa", &yooKassa);
     engine.rootContext()->setContextProperty("color_cfg", &colorConfig);
     engine.addImportPath(":/imports");

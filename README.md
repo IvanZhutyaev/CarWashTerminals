@@ -45,12 +45,14 @@
 
 3. **Run:**
    - Run the built binary.
-   - To work with the central DB, specify connection parameters in `accountmanager.cpp` (host, user, password, dbname).
-   - For testing, you can use only SQLite (locally).
+   - Configure PostgreSQL and YooKassa using a private `.env` file based on `.env.example`, or set the corresponding process environment variables. Environment variables take precedence.
+   - Set `YOO_MONEY_RETURN_URL` to an HTTPS URL on your merchant domain. Payment creation is rejected until the required YooKassa credentials and return URL are configured.
+   - Never commit `.env` or live credentials.
 
 4. **Configuration:**
    - Modify the configs in `config/` as needed.
-   - For YooKassa integration, specify your ShopId and SecretKey in `main.cpp`.
+   - Bank-card top-ups use YooKassa's redirect page. SBP top-ups display a QR code leading to YooKassa's SBP checkout page.
+   - Cash top-ups are disabled in the account screen until a cash-acceptor payment flow is implemented.
 
 ## Main Files
 

@@ -9,6 +9,7 @@
 #include <QCryptographicHash>
 #include <QNetworkInformation>
 #include <QHostInfo>
+#include <QTimer>
 #include <QVariantList>
 
 
@@ -28,6 +29,7 @@ public:
     QString currentBalance() const { return m_currentBalance; }
     QString loginMessage() const { return m_loginMessage; }
     QString registrationMessage() const { return m_registrationMessage; }
+    bool updateBalance(int amount, const QString &paymentId);
 
 signals:
 
@@ -41,13 +43,13 @@ signals:
     void loginStatus(bool success, QString message);
     void networkStatusChanged(bool isOnline);
     void registrationFailed(const QString &message);
+    void paymentCreditFinished(const QString &paymentId, bool success, const QString &message);
 public slots:
     void registerUser(const QString &phoneNumber, const QString &password);
     void loginUser(const QString &phoneNumber, const QString &password);
     void logoutUser();
     void checkNetworkStatus();
     void syncData(); // For future synchronization logic
-    void updateBalance(int amount);
     void setLoginMessage(const QString &message);
     void setRegistrationMessage(const QString &message);
     Q_INVOKABLE QVariantList getTopUpHistory();
@@ -60,6 +62,7 @@ private:
     QString m_loginMessage = "";
     QString m_registrationMessage = "";
     bool m_isOnline = false;
+    QTimer *m_syncTimer = nullptr;
 
     void setLoggedIn(bool loggedIn);
     void setCurrentBalance(const QString &balance);
@@ -77,6 +80,7 @@ private:
 
     // Temp. private properties for internal use
     QString m_currentUserId;
+    QString m_currentPhoneNumber;
 };
 
 #endif // ACCOUNTMANAGER_H 
