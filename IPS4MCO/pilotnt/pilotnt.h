@@ -24,6 +24,7 @@ public:
         FileNotExist = 10000,
         FileNotOpen = 10001,
         ProcessAlreadyRun = 10002,
+        InvalidResult = 10005,
 
         Timeout = 2002,
         Timeout2 = 254,
@@ -63,16 +64,20 @@ signals:
 private:
     QString program_file;
     QString fileOperationResultPath;
-    QProcess *PilotNTProcess;
-    QTimer *timeoutTimer;
-    QFile *fileOperationResult;
+    QProcess *PilotNTProcess = nullptr;
+    QTimer *timeoutTimer = nullptr;
+    QFile *fileOperationResult = nullptr;
     int error = Errors::NoErrors;
     bool closedSession = false;
+    bool timedOut = false;
+    bool cancelRequestPending = false;
+    bool cancelCommandRunning = false;
     int last_price = 0;
+
+    bool sentRequest(const QStringList &arguments);
 
 private slots:
     void process_finished_handler(int exitCode, QProcess::ExitStatus exitStatus);
-    void sentRequest (QStringList arguments);
 
 };
 

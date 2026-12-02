@@ -1,28 +1,22 @@
 #include "modbuscontroller.h"
 
 ModbusController::ModbusController(QObject *parent) : QObject(parent) {
-    controlMsgTimer = new QTimer();
-    error.controlmsg = Errors::MCTimeout;
+    controlMsgTimer = new QTimer(this);
+    error.controlmsg = Errors::No;
     error.internal = Errors::No;
     QObject::connect(controlMsgTimer, &QTimer::timeout, this, &ModbusController::controlMsgTimerSlot);
 }
 
 ModbusController::~ModbusController() {
-    if (modbusDevice->state() == QModbusDevice::ConnectedState)
-        modbusDevice->disconnect();
-
-    if (modbusDevice)
-        modbusDevice->disconnectDevice();
-
-    delete modbusDevice;
-
+    disconnect();
 }
 
 
 int ModbusController::create() {
     error.internal = Errors::No;
     if (modbusDevice) {
-         modbusDevice->disconnect();
+         controlMsgTimer->stop();
+         modbusDevice->disconnectDevice();
          delete modbusDevice;
          modbusDevice = nullptr;
     }
@@ -44,8 +38,10 @@ int ModbusController::create() {
 }
 
 void ModbusController::DebugDataWriten(QModbusDataUnit::RegisterType table, int address, int size) {
+    if (!modbusDevice)
+        return;
     QString sdata = "";
-    quint16 data;
+    quint16 data = 0;
     for (int i{}; i < size; ++i) {
         modbusDevice->data(table, address + i, &data);
         sdata += QString::number(data) + ", ";
@@ -55,7 +51,9 @@ void ModbusController::DebugDataWriten(QModbusDataUnit::RegisterType table, int 
 
 int ModbusController::connect() {
     error.internal = Errors::No;
-    if (modbusDevice->state() == QModbusDevice::UnconnectedState && modbusDevice){
+    if (!modbusDevice) {
+        error.internal = Errors::MCCreateDevice;
+    } else if (modbusDevice->state() == QModbusDevice::UnconnectedState) {
 
         modbusDevice->setConnectionParameter(QModbusDevice::SerialPortNameParameter, config.PortName);
         modbusDevice->setConnectionParameter(QModbusDevice::SerialParityParameter, config.Parity);
@@ -68,6 +66,7 @@ int ModbusController::connect() {
             error.qt = modbusDevice->error();
             error.internal = Errors::MCConnect;
         } else {
+            error.controlmsg = Errors::No;
             //controlMsgTimerSlot();
             controlMsgTimer->start();
         }
@@ -94,13 +93,11 @@ int ModbusController::connect(QString Port, int Parity, int BaudRate, int DataBi
 
 int ModbusController::disconnect() {
     error.internal = Errors::No;
-    controlMsgTimer->stop();
+    if (controlMsgTimer)
+        controlMsgTimer->stop();
 
-    if (modbusDevice->state() == QModbusDevice::ConnectedState) {
-        if (!modbusDevice->disconnect()) {
-            error.qt = modbusDevice->error();
-            error.internal = Errors::MCDisconnect;
-        }
+    if (modbusDevice && modbusDevice->state() == QModbusDevice::ConnectedState) {
+        modbusDevice->disconnectDevice();
     }
 
     return error.internal;
@@ -108,7 +105,7 @@ int ModbusController::disconnect() {
 
 
 bool ModbusController::isConnected() {
-    return modbusDevice->state() == QModbusDevice::ConnectedState;
+    return modbusDevice && modbusDevice->state() == QModbusDevice::ConnectedState;
 }
 
 
@@ -123,7 +120,9 @@ QString ModbusController::getEmptyQR() {
 
 int ModbusController::writeBankPayment(quint16 value) {
     error.internal = Errors::No;
-    if (modbusDevice->state() == QModbusDevice::ConnectedState) {
+    if (!modbusDevice) {
+        error.internal = Errors::MCCreateDevice;
+    } else if (modbusDevice->state() == QModbusDevice::ConnectedState) {
         modbusDevice->setData(QModbusDataUnit::HoldingRegisters, REG_BANK_DEPOSIT, value);
         modbusDevice->setData(QModbusDataUnit::HoldingRegisters, REG_CMD_FPANEL, 1 << 8);
     } else {
@@ -137,7 +136,9 @@ int ModbusController::writeBankPayment(quint16 value) {
 int ModbusController::writeButtons(quint16 buttons) {
     qDebug() << "writeButtons: " << buttons;
     error.internal = Errors::No;
-    if (modbusDevice->state() == QModbusDevice::ConnectedState) {
+    if (!modbusDevice) {
+        error.internal = Errors::MCCreateDevice;
+    } else if (modbusDevice->state() == QModbusDevice::ConnectedState) {
         modbusDevice->setData(QModbusDataUnit::HoldingRegisters, REG_CMD_FPANEL, buttons);
     } else {
         error.internal = Errors::MCConnectionLost;
@@ -149,9 +150,11 @@ int ModbusController::writeButtons(quint16 buttons) {
 
 int ModbusController::clearButtonState(int reg, int btn_mask) {
     error.internal = Errors::No;
-    quint16 regdata;
+    quint16 regdata = 0;
 
-    if (modbusDevice->state() == QModbusDevice::ConnectedState) {
+    if (!modbusDevice) {
+        error.internal = Errors::MCCreateDevice;
+    } else if (modbusDevice->state() == QModbusDevice::ConnectedState) {
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, reg, &regdata);
         modbusDevice->setData(QModbusDataUnit::HoldingRegisters, reg,
                               static_cast<quint16>(regdata & ~btn_mask));
@@ -165,15 +168,17 @@ int ModbusController::clearButtonState(int reg, int btn_mask) {
 
 ModbusController::s_session ModbusController::readInSession() {
     error.internal = Errors::No;
-    s_session session;
-    quint16 raw_status1;
-    quint16 raw_status2;
-    quint16 time;
-    quint16 pause_time;
-    quint16 balance;
+    s_session session {};
+    quint16 raw_status1 = 0;
+    quint16 raw_status2 = 0;
+    quint16 time = 0;
+    quint16 pause_time = 0;
+    quint16 balance = 0;
 
 
-    if (modbusDevice->state() == QModbusDevice::ConnectedState) {
+    if (!modbusDevice) {
+        error.internal = Errors::MCCreateDevice;
+    } else if (modbusDevice->state() == QModbusDevice::ConnectedState) {
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_CMD1_TPANEL, &raw_status1);
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_CMD2_TPANEL, &raw_status2);
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_TIME, &time);
@@ -199,7 +204,7 @@ ModbusController::s_session ModbusController::readInSession() {
 
 QString ModbusController::readQrCode() {
     error.internal = Errors::No;
-    quint16 status;
+    quint16 status = 0;
     quint16 date1 = 0;
     quint16 date2 = 0;
     quint16 time = 0;
@@ -226,7 +231,9 @@ QString ModbusController::readQrCode() {
     QString qr_string = "";
 
 
-    if (modbusDevice->state() == QModbusDevice::ConnectedState) {
+    if (!modbusDevice) {
+        error.internal = Errors::MCCreateDevice;
+    } else if (modbusDevice->state() == QModbusDevice::ConnectedState) {
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_CMD2_TPANEL, &status);
         if (!(status & 0x2))
             return getEmptyQR();
@@ -284,21 +291,21 @@ ModbusController::s_status ModbusController::readStatus() {
     //quint16 pause_time = 0;
     quint16 err = 0;
     quint16 bank_dep = 0;
-    s_status status;
-    status.raw = 0;
-    status.pingerror = error.controlmsg;
-    status.bank = false;
+    s_status status {};
+
+    if (!modbusDevice) {
+        error.internal = Errors::MCCreateDevice;
+        return status;
+    }
+
     QModbusDevice::State ms = modbusDevice->state();
 
     if (ms == QModbusDevice::ConnectedState) {
-        if (error.controlmsg) {
-            controlMsgTimer->start(); // restart timerx
-            error.internal = 0;//readControlMsg();
-            // for call transition function
-            status.raw = status.raw | ((error.internal != 0) << 31);
-            status.pingerror = (error.internal != 0);
-            if (error.internal)
-                return status;
+        if (error.controlmsg != Errors::No) {
+            status.pingerror = true;
+            status.raw = static_cast<int>(quint32(1) << 31);
+            error.internal = error.controlmsg;
+            return status;
         }
 
 
@@ -355,10 +362,12 @@ ModbusController::s_wallet ModbusController::readWallet() {
     quint16 discount_acc = 0;
     quint16 deposit = 0;
     quint16 date = 0;
-    s_wallet wallet;
+    s_wallet wallet {};
 
 
-    if (modbusDevice->state() == QModbusDevice::ConnectedState) {
+    if (!modbusDevice) {
+        error.internal = Errors::MCCreateDevice;
+    } else if (modbusDevice->state() == QModbusDevice::ConnectedState) {
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_DISCOUNT_FIX, &discount_fix);
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_DISCOUNT_ACC, &discount_acc);
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_DEPOSIT, &deposit);
@@ -381,10 +390,12 @@ ModbusController::s_collection ModbusController::readCollection() {
     error.internal = Errors::No;
     quint16 balance = 0;
     quint16 cash = 0;
-    s_collection collection;
+    s_collection collection {};
 
 
-    if (modbusDevice->state() == QModbusDevice::ConnectedState) {
+    if (!modbusDevice) {
+        error.internal = Errors::MCCreateDevice;
+    } else if (modbusDevice->state() == QModbusDevice::ConnectedState) {
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_BALANCE, &balance);
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_SUM_ENCHASH, &cash);
 
@@ -401,7 +412,9 @@ ModbusController::s_collection ModbusController::readCollection() {
 int ModbusController::readControlMsg() {
     error.controlmsg = Errors::No;
     quint16 msg = 0;
-    if (modbusDevice->state() == QModbusDevice::ConnectedState) {
+    if (!modbusDevice) {
+        error.controlmsg = Errors::MCCreateDevice;
+    } else if (modbusDevice->state() == QModbusDevice::ConnectedState) {
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, REG_PING, &msg);
         if (msg) {
             qDebug() << "readControlMsg: Ok";

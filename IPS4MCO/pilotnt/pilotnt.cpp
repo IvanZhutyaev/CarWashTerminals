@@ -14,41 +14,51 @@ PilotNT::PilotNT(const QString &appDir, QObject *parent) : QObject(parent)
     timeoutTimer->setInterval(30000);
     connect(timeoutTimer, &QTimer::timeout, this, [this]() {
         if (PilotNTProcess->state() != QProcess::NotRunning) {
+            timedOut = true;
             PilotNTProcess->kill();
-            error = Errors::Timeout;
-            emit finished(error);
         }
     });
-    fileOperationResult = new QFile(fileOperationResultPath);
+    fileOperationResult = new QFile(fileOperationResultPath, this);
     connect(PilotNTProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &PilotNT::process_finished_handler);
 }
 
 PilotNT::~PilotNT() {
-    if (PilotNTProcess->state() != QProcess::NotRunning)
-        cancelPayment();
-
+    timeoutTimer->stop();
+    cancelRequestPending = false;
+    cancelCommandRunning = false;
+    QObject::disconnect(PilotNTProcess, nullptr, this, nullptr);
+    if (PilotNTProcess->state() != QProcess::NotRunning) {
+        PilotNTProcess->kill();
+        PilotNTProcess->waitForFinished(3000);
+    }
     if (fileOperationResult->isOpen())
         fileOperationResult->close();
-
-    if (PilotNTProcess)
-        delete PilotNTProcess;
-
-    if (fileOperationResult)
-        delete fileOperationResult;
 }
 
-void PilotNT::sentRequest(QStringList arguments) {
+bool PilotNT::sentRequest(const QStringList &arguments) {
     if (PilotNTProcess->state() == QProcess::NotRunning) {
+        if (fileOperationResult->exists() && !fileOperationResult->remove()) {
+            error = Errors::FileNotOpen;
+            emit finished(error);
+            return false;
+        }
+        timedOut = false;
+        cancelRequestPending = false;
         PilotNTProcess->start(program_file, arguments);
         if (PilotNTProcess->waitForStarted(3000)) {
             error = Errors::NoErrors;
             timeoutTimer->start();
+            return true;
         } else {
             error = Errors::FileNotExist;
             emit finished(error);
+            return false;
         }
-    } else
+    } else {
         error = Errors::ProcessAlreadyRun;
+        emit finished(error);
+        return false;
+    }
 }
 
 bool PilotNT::isRunning() {
@@ -72,8 +82,12 @@ int PilotNT::getLastPrice() {
 
 void PilotNT::sentSale(int price) {
     QStringList arguments;
-    last_price = price;
     arguments << "1" << QVariant(price).toString();
+    if (isRunning()) {
+        sentRequest(arguments);
+        return;
+    }
+    last_price = price;
     closedSession = false;
     sentRequest(arguments);
 }
@@ -81,27 +95,51 @@ void PilotNT::sentSale(int price) {
 void PilotNT::closeSession() {
     QStringList arguments;
     arguments << "7";
-    closedSession = true;
-    sentRequest(arguments);
+    closedSession = sentRequest(arguments);
 }
+
 
 void PilotNT::cancelPayment() {
     QStringList arguments;
     arguments << "3";
-    if (PilotNTProcess->state() != QProcess::NotRunning)
-        PilotNTProcess->close();
-    sentRequest(arguments);
+    if (PilotNTProcess->state() != QProcess::NotRunning) {
+        if (cancelRequestPending) {
+            error = Errors::ProcessAlreadyRun;
+            emit finished(error);
+            return;
+        }
+        cancelRequestPending = true;
+        timeoutTimer->stop();
+        PilotNTProcess->kill();
+        return;
+    }
+    cancelCommandRunning = true;
+    if (!sentRequest(arguments))
+        cancelCommandRunning = false;
 }
 
 
 void PilotNT::process_finished_handler(int exitCode, QProcess::ExitStatus exitStatus) {
     timeoutTimer->stop();
     if (DEBUG) qDebug() << "ExitCode: " << exitCode << "; ExitStatus: " << exitStatus;
-    if (exitCode != 0) {
+    if (cancelRequestPending) {
+        cancelRequestPending = false;
+        timedOut = false;
+        cancelCommandRunning = true;
+        if (!sentRequest({"3"}))
+            cancelCommandRunning = false;
+        return;
+    }
+    if (timedOut) {
+        error = Errors::Timeout;
+        timedOut = false;
+    } else if (exitCode != 0) {
         if (fileOperationResult->exists()){
             if (fileOperationResult->open(QIODevice::ReadOnly)){
                 QTextStream cfgread(fileOperationResult);
-                error = cfgread.readLine().split(',').first().toInt();
+                bool ok = false;
+                const int resultCode = cfgread.readLine().split(',').first().trimmed().toInt(&ok);
+                error = ok ? resultCode : Errors::InvalidResult;
                 fileOperationResult->close();
             } else {
                 error = Errors::FileNotOpen;
@@ -111,6 +149,12 @@ void PilotNT::process_finished_handler(int exitCode, QProcess::ExitStatus exitSt
         }
     } else
         error = Errors::NoErrors;
+
+    if (cancelCommandRunning) {
+        cancelCommandRunning = false;
+        if (error == Errors::NoErrors)
+            error = Errors::OperationCanceled;
+    }
 
     if (DEBUG) qDebug() << error;
     emit finished(error);

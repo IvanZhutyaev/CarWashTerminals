@@ -7,10 +7,10 @@
 Engine::Engine(QString appdir, LogManager *logmanager, QObject *parent) : QObject(parent) {
     Engine::appdir = appdir;
 
-    modbusController = new ModbusController();
+    modbusController = new ModbusController(this);
     logManager = logmanager;
 
-    bank_pilotnt = new PilotNT(appdir);
+    bank_pilotnt = new PilotNT(appdir, this);
     connect(bank_pilotnt, &PilotNT::finished, this, &Engine::paymentBankHandler);
 
     // Initialize AccountManager
@@ -22,13 +22,10 @@ Engine::Engine(QString appdir, LogManager *logmanager, QObject *parent) : QObjec
     connect(m_accountManager, &AccountManager::showPersonalAccount, this, &Engine::showPersonalAccount); // Forward signal
     connect(m_accountManager, &AccountManager::hidePersonalAccount, this, &Engine::hidePersonalAccount); // Forward signal
 
-    timer = new QTimer();
-    delayTimer = new QTimer();
-    reconnectTimer = new QTimer();
-    initTimer = new QTimer();
-    elapsedTimer = new QElapsedTimer();
-    elapsedTimerSession = new QElapsedTimer();
-    bank.elapsedTimer = new QElapsedTimer();
+    timer = new QTimer(this);
+    delayTimer = new QTimer(this);
+    reconnectTimer = new QTimer(this);
+    initTimer = new QTimer(this);
     //timeoutErrorTimer = new QTimer();
 
 
@@ -45,9 +42,7 @@ Engine::Engine(QString appdir, LogManager *logmanager, QObject *parent) : QObjec
 }
 
 
-Engine::~Engine() {
-    delete modbusController;
-}
+Engine::~Engine() = default;
 
 
 void Engine::initEvent() {
@@ -182,16 +177,16 @@ int Engine::sessionEvent() {
     if (pbuttons & 0x80)
         setPauseTime(QString::number(session.pause_minute).rightJustified(2, '0') + ":" + QString::number(session.pause_seconds).rightJustified(2, '0'));
 
-    if (elapsedTimerSession->isValid()) {
-        if (elapsedTimerSession->elapsed() < slide_change_timeout)
+    if (elapsedTimerSession.isValid()) {
+        if (elapsedTimerSession.elapsed() < slide_change_timeout)
             return error;
 
-        elapsedTimerSession->invalidate();
+        elapsedTimerSession.invalidate();
     }
 
 
     if (write_buttons) {
-        elapsedTimer->start();
+        elapsedTimer.start();
         write_buttons = false;
         error = modbusController->writeButtons(pbuttons);
         if (error)
@@ -199,14 +194,14 @@ int Engine::sessionEvent() {
     } else if ((pbuttons == 0) && (session.buttons != 0)) {
         emit setPressedButtons(session.buttons);
     } else if (pbuttons != session.buttons) {
-        if (elapsedTimer->elapsed() > button_timeout) {
-            elapsedTimer->invalidate();
+        if (elapsedTimer.elapsed() > button_timeout) {
+            elapsedTimer.invalidate();
             qDebug() << "pbuttons: " << pbuttons << "; session.buttons:" << session.buttons;
             error = modbusController->writeButtons(session.buttons);
             emit setPressedButtons(session.buttons);
         }
     } else if (pbuttons == session.buttons) {
-        elapsedTimer->invalidate();
+        elapsedTimer.invalidate();
         emit setPressedButtons(session.buttons);
     }
 
@@ -216,7 +211,7 @@ int Engine::sessionEvent() {
         is_session_init--;
     }
 
-    elapsedTimerSession->start();
+    elapsedTimerSession.start();
 
     return error;
 }
@@ -300,7 +295,7 @@ int Engine::sessionTransition() {
     setIsPauseFree(true);
     emit setPressedButtons(0x80);
     is_session_init = init_slide_change_mult;
-    elapsedTimerSession->start();
+    elapsedTimerSession.start();
 
 
     return error;
@@ -344,7 +339,7 @@ void Engine::paymentBankHandler(int error) {
                 bank.block_update = false;
 
                 modbusController->writeBankPayment(bank_pilotnt->getLastPrice());
-                bank.elapsedTimer->start();
+                bank.elapsedTimer.start();
             }
             break;
         // timeout
@@ -457,7 +452,7 @@ void Engine::cppClerButtonStateWallet() {
 
 
 void Engine::tEvent() {
-    ModbusController::s_status status;
+    ModbusController::s_status status {};
     static int last_status_raw = -1;
 
     /*
@@ -488,17 +483,17 @@ void Engine::tEvent() {
                                           "; status.wallet=" + QString::number(status.wallet));
         if (LOG_DEBUG) logManager->addMsg("DEBUG: tEvent: error=" + QString::number(error) + ".");
         if ((state == States::Initialization) && !status.pingerror) {
-            if (!elapsedTimer->isValid()) {
+            if (!elapsedTimer.isValid()) {
                 emit showInitialization(1);
-                elapsedTimer->start();
+                elapsedTimer.start();
             }
 
-            if (elapsedTimer->elapsed() > 500) {
+            if (elapsedTimer.elapsed() > 500) {
                 initTimer->stop();
-                elapsedTimer->invalidate();
+                elapsedTimer.invalidate();
                 state = setState(status);
                 stateTransition(state, status);
-            } else if (elapsedTimer->elapsed() > 250)
+            } else if (elapsedTimer.elapsed() > 250)
                 emit showInitialization(2);
         }
         if (!error) {
@@ -511,7 +506,7 @@ void Engine::tEvent() {
     }
 
     if (bank.wait) {
-        if (bank.elapsedTimer->elapsed() > 30000) {
+        if (bank.elapsedTimer.elapsed() > 30000) {
             bank.block_update = false;
             bank.wait = false;
             paymentBankErrorMessage(Errors::TimeoutFromPLC, "превышено время ожидания");
@@ -520,17 +515,17 @@ void Engine::tEvent() {
             if (bank.finish_from_plc) { // change to var
                 bank.finish_from_plc = false;
                 emit showPaymentLoading(1);
-                bank.elapsedTimer->invalidate();
-                bank.elapsedTimer->start();
+                bank.elapsedTimer.invalidate();
+                bank.elapsedTimer.start();
             }
 
-            if (bank.elapsedTimer->elapsed() > bt_success_timeout) {
+            if (bank.elapsedTimer.elapsed() > bt_success_timeout) {
                 bank.block_update = false;
                 bank.wait = false;
-                bank.elapsedTimer->invalidate();
+                bank.elapsedTimer.invalidate();
                 state = setState(status);
                 stateTransition(state, status);
-            } else if (bank.elapsedTimer->elapsed() > 250)
+            } else if (bank.elapsedTimer.elapsed() > 250)
                 emit showPaymentLoading(2);
         } else if (!bank.block_update && status.bank) {
             bank.finish_from_plc = true;

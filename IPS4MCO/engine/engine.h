@@ -121,8 +121,7 @@ private:
         bool wait = false;
         bool block_update = false;
         bool finish_from_plc = false;
-
-        QElapsedTimer *elapsedTimer;
+        QElapsedTimer elapsedTimer;
     } bank;
     int back_screen;
 
@@ -135,8 +134,8 @@ private:
     QTimer *delayTimer;
     QTimer *reconnectTimer;
     QTimer *initTimer;
-    QElapsedTimer *elapsedTimer;
-    QElapsedTimer *elapsedTimerSession;
+    QElapsedTimer elapsedTimer;
+    QElapsedTimer elapsedTimerSession;
 
     int state;
     int initialization_timeout = 30000;

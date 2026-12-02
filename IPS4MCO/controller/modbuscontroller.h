@@ -49,39 +49,39 @@ public:
     ~ModbusController();
 
     struct s_status {
-        bool empty;
-        bool collection;
-        bool qrcode;
-        bool pingerror;
-        bool pause_free;
-        bool bank;
-        int wallet;
-        int session;
-        int raw;
+        bool empty = true;
+        bool collection = false;
+        bool qrcode = false;
+        bool pingerror = false;
+        bool pause_free = false;
+        bool bank = false;
+        int wallet = 0;
+        int session = 0;
+        int raw = 0;
 
     };
 
     struct s_session {
-        unsigned int balance;
-        unsigned int minute;
-        unsigned int seconds;
-        unsigned int buttons;
-        unsigned int pause_minute;
-        unsigned int pause_seconds;
-        bool ispause_free;
+        unsigned int balance = 0;
+        unsigned int minute = 0;
+        unsigned int seconds = 0;
+        unsigned int buttons = 0;
+        unsigned int pause_minute = 0;
+        unsigned int pause_seconds = 0;
+        bool ispause_free = false;
     };
 
     struct s_wallet {
-        unsigned int discount_fix;
-        unsigned int discount_acc;
-        unsigned int deposit;
-        unsigned int day;
-        unsigned int mounth;
+        unsigned int discount_fix = 0;
+        unsigned int discount_acc = 0;
+        unsigned int deposit = 0;
+        unsigned int day = 0;
+        unsigned int mounth = 0;
     };
 
     struct s_collection {
-        unsigned int balance;
-        unsigned int cash;
+        unsigned int balance = 0;
+        unsigned int cash = 0;
     };
 
 
@@ -110,7 +110,7 @@ signals:
 
 private:
     QModbusServer *modbusDevice = nullptr;
-    QTimer *controlMsgTimer;
+    QTimer *controlMsgTimer = nullptr;
 
 
     struct s_error {
