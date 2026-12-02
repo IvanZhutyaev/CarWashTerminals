@@ -1,6 +1,16 @@
 {
     "Title": "Self Service",
     "Logo": "images/logo.png",
+    "NumberOfPrograms": 8,
+    "QrCodeTiming": 15,
+    "QrCodeDataTimeout": 10,
+    "PauseCost": 0,
+    "TerminalID": "000",
+    "Phone": "8 000 000 00 00",
+    "EnableMediaBitmap": true,
+    "EnableMediaVideo": false,
+    "BankTerminalErrorTimeout": 5,
+    "BankTerminalSuccessTimeout": 5,
 
     "ProgramName1": "Турбосушка",
     "ProgramName2": "Пылесос",

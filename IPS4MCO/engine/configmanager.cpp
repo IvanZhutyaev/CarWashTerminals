@@ -58,7 +58,7 @@ int ConfigManager::createUIConfig(QString file_path) {
             root.insert("NumberOfPrograms", 7); // 1-7
             root.insert("QrCodeTiming", 15); //seconds
             root.insert("QrCodeDataTimeout", 10); //seconds
-            root.insert("UILogo", "logo.png");
+            root.insert("Logo", "logo.png");
             root.insert("UIMediaBitmap", "MediaBitmap.png");
             root.insert("UIMediaVideo", "MediaVideo.png");
             root.insert("Title", "Title");

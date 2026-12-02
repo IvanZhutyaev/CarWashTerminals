@@ -28,13 +28,12 @@ QMap<QString, QString> loadEnvFile(const QString &path)
         QString line = in.readLine().trimmed();
         if (line.startsWith("#") || line.isEmpty()) continue;
 
-        QStringList parts = line.split("=", Qt::SkipEmptyParts);
-        if (parts.size() >= 2)
-        {
-            QString key = parts[0].trimmed();
-            QString value = parts[1].trimmed();
-            env[key] = value;
-        }
+        const qsizetype separator = line.indexOf('=');
+        if (separator <= 0)
+            continue;
+        QString key = line.left(separator).trimmed();
+        QString value = line.mid(separator + 1).trimmed();
+        env[key] = value;
     }
     file.close();
     return env;
@@ -71,7 +70,17 @@ int main(int argc, char *argv[]) {
     engine.addImageProvider(QLatin1String("qr"), new QRCodeProvider());
 
 
-    auto env = loadEnvFile("../.env");
+    QMap<QString, QString> env;
+    const QStringList envPaths {
+        appdir + ".env",
+        "../.env",
+        "./.env"
+    };
+    for (const QString &envPath : envPaths) {
+        env = loadEnvFile(envPath);
+        if (!env.isEmpty())
+            break;
+    }
     // Создаем и настраиваем экземпляр YooKassa
     YooKassa yooKassa;
     yooKassa.setShopId(env["YOO_MONEY_SHOP_ID"]);
@@ -101,7 +110,9 @@ int main(int argc, char *argv[]) {
 
     engine.load(url);
 
-    QObject *item = engine.rootObjects().at(0);
+    if (engine.rootObjects().isEmpty())
+        return -1;
+    QObject *item = engine.rootObjects().constFirst();
     QObject::connect(item, SIGNAL(qmlSetButtons(int)),
                      &engine_backend, SLOT(cppSetButtons(int)));
 

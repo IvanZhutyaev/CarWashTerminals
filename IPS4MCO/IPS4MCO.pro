@@ -46,18 +46,14 @@ QMAKE_MACOSX_DEPLOYMENT_TARGET = 15.0
 # Специфичные настройки для MacOS
 # Для MacOS
 macx {
-    # Явное указание пути к библиотеке
-    LIBS += "$$QTQRCODE_PATH/release/lib/libqtqrcode.dylib"
     LIBS += -L/opt/homebrew/lib -lqrencode
     INCLUDEPATH += $$QTQRCODE_PATH/lib /opt/homebrew/include
-    QMAKE_LFLAGS += -Wl,-rpath,$$QTQRCODE_PATH/release/lib
     QMAKE_LFLAGS += -Wl,-rpath,/opt/homebrew/lib
 }
 
 # Для других ОС
 !macx {
     LIBS += -L/usr/local/lib -lqrencode
-    LIBS += "/Users/temamodder/Documents/Repositories/CarWashTerminals/config_manager/build/lib/libconfigmanager.so"
     INCLUDEPATH += /usr/local/include
     QMAKE_LFLAGS += -Wl,-rpath,/usr/local/lib
 }

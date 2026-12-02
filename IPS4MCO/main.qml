@@ -100,7 +100,6 @@ ApplicationWindow {
     }
 
     function popScreen() {
-        // TODO: Implement proper screen stack
         changePage(Constants.session)
     }
 
