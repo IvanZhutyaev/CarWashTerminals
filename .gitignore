@@ -1,0 +1,29 @@
+# Build directories
+build/
+build-*/
+
+# Qt build output
+*.o
+*.d
+*.so
+*.a
+*.dll
+*.exe
+moc_*.cpp
+qrc_*.cpp
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Local databases and logs
+*.sqlite
+*.sqlite3
+*.db
+log/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
