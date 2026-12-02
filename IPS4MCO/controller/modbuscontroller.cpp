@@ -153,7 +153,8 @@ int ModbusController::clearButtonState(int reg, int btn_mask) {
 
     if (modbusDevice->state() == QModbusDevice::ConnectedState) {
         modbusDevice->data(QModbusDataUnit::HoldingRegisters, reg, &regdata);
-        modbusDevice->setData(QModbusDataUnit::HoldingRegisters, reg, regdata & !btn_mask);
+        modbusDevice->setData(QModbusDataUnit::HoldingRegisters, reg,
+                              static_cast<quint16>(regdata & ~btn_mask));
     } else {
         error.internal = Errors::MCConnectionLost;
     }

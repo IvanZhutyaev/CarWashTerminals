@@ -27,7 +27,7 @@ public:
     QList<QVariantMap> getReplenishmentHistory(const QString &cardNumber);
     
     // Методы для работы с офлайн-данными
-    void queueOfflineOperation(const QString &operation, const QVariantMap &data);
+    void queueOfflineOperation(const QString &operation, QVariantMap data);
     void processOfflineQueue();
 
 signals:
@@ -47,7 +47,6 @@ private:
     QTimer m_syncTimer;
     
     bool createTables();
-    bool syncOfflineData();
     void startSyncTimer();
 };
 

@@ -10,11 +10,11 @@ Engine::Engine(QString appdir, LogManager *logmanager, QObject *parent) : QObjec
     modbusController = new ModbusController();
     logManager = logmanager;
 
-    bank_pilotnt = new PilotNT();
+    bank_pilotnt = new PilotNT(appdir);
     connect(bank_pilotnt, &PilotNT::finished, this, &Engine::paymentBankHandler);
 
     // Initialize AccountManager
-    m_accountManager = new AccountManager(this);
+    m_accountManager = new AccountManager(appdir, this);
     connect(m_accountManager, &AccountManager::loggedInChanged, this, &Engine::loggedInChanged);
     connect(m_accountManager, &AccountManager::currentBalanceChanged, this, &Engine::currentBalanceChanged);
     connect(m_accountManager, &AccountManager::loginMessageChanged, this, &Engine::loginMessageChanged);

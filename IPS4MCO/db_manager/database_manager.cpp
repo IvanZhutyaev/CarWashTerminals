@@ -149,7 +149,7 @@ QList<QVariantMap> DatabaseManager::getReplenishmentHistory(const QString &cardN
     return history;
 }
 
-void DatabaseManager::queueOfflineOperation(const QString &operation, const QVariantMap &data)
+void DatabaseManager::queueOfflineOperation(const QString &operation, QVariantMap data)
 {
     QMutexLocker locker(&m_queueMutex);
     data["type"] = operation;

@@ -12,13 +12,11 @@
 #define DEBUG 0
 
 
-#define FILE_OPERATION_RESULT "../PilotNT/e"
-
 class PilotNT : public QObject
 {
     Q_OBJECT
 public:
-    explicit PilotNT(QObject *parent = nullptr);
+    explicit PilotNT(const QString &appDir = QString(), QObject *parent = nullptr);
     ~PilotNT();
 
     enum Errors{
@@ -63,8 +61,10 @@ signals:
     void finished(int code);
 
 private:
-    const QString program_file = "../PilotNT/sb_pilot";
+    QString program_file;
+    QString fileOperationResultPath;
     QProcess *PilotNTProcess;
+    QTimer *timeoutTimer;
     QFile *fileOperationResult;
     int error = Errors::NoErrors;
     bool closedSession = false;

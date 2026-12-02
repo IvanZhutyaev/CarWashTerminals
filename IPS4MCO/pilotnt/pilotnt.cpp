@@ -1,9 +1,25 @@
 #include "pilotnt.h"
 #include <QVariant>
-PilotNT::PilotNT(QObject *parent) : QObject(parent)
+PilotNT::PilotNT(const QString &appDir, QObject *parent) : QObject(parent)
 {
+    program_file = appDir.isEmpty()
+        ? "../PilotNT/sb_pilot"
+        : appDir + "PilotNT/sb_pilot";
+    fileOperationResultPath = appDir.isEmpty()
+        ? "../PilotNT/e"
+        : appDir + "PilotNT/e";
     PilotNTProcess = new QProcess(this);
-    fileOperationResult = new QFile (FILE_OPERATION_RESULT);
+    timeoutTimer = new QTimer(this);
+    timeoutTimer->setSingleShot(true);
+    timeoutTimer->setInterval(30000);
+    connect(timeoutTimer, &QTimer::timeout, this, [this]() {
+        if (PilotNTProcess->state() != QProcess::NotRunning) {
+            PilotNTProcess->kill();
+            error = Errors::Timeout;
+            emit finished(error);
+        }
+    });
+    fileOperationResult = new QFile(fileOperationResultPath);
     connect(PilotNTProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &PilotNT::process_finished_handler);
 }
 
@@ -24,7 +40,13 @@ PilotNT::~PilotNT() {
 void PilotNT::sentRequest(QStringList arguments) {
     if (PilotNTProcess->state() == QProcess::NotRunning) {
         PilotNTProcess->start(program_file, arguments);
-        error = Errors::NoErrors;
+        if (PilotNTProcess->waitForStarted(3000)) {
+            error = Errors::NoErrors;
+            timeoutTimer->start();
+        } else {
+            error = Errors::FileNotExist;
+            emit finished(error);
+        }
     } else
         error = Errors::ProcessAlreadyRun;
 }
@@ -73,6 +95,7 @@ void PilotNT::cancelPayment() {
 
 
 void PilotNT::process_finished_handler(int exitCode, QProcess::ExitStatus exitStatus) {
+    timeoutTimer->stop();
     if (DEBUG) qDebug() << "ExitCode: " << exitCode << "; ExitStatus: " << exitStatus;
     if (exitCode != 0) {
         if (fileOperationResult->exists()){

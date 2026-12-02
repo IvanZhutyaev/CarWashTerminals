@@ -7,7 +7,7 @@
 #include <QSqlError>
 #include <QDebug>
 #include <QCryptographicHash>
-#include "qnetworkconfigurationmanager.h"
+#include <QNetworkConfigurationManager>
 #include <QHostInfo>
 #include <QVariantList>
 
@@ -16,7 +16,7 @@ class AccountManager : public QObject
 {
     Q_OBJECT
 public:
-    explicit AccountManager(QObject *parent = nullptr);
+    explicit AccountManager(const QString &appDir = QString(), QObject *parent = nullptr);
     ~AccountManager();
 
     Q_PROPERTY(bool isLoggedIn READ isLoggedIn NOTIFY loggedInChanged)
@@ -48,6 +48,8 @@ public slots:
     void checkNetworkStatus();
     void syncData(); // For future synchronization logic
     void updateBalance(int amount);
+    void setLoginMessage(const QString &message);
+    void setRegistrationMessage(const QString &message);
     Q_INVOKABLE QVariantList getTopUpHistory();
 
 private:
@@ -61,8 +63,6 @@ private:
 
     void setLoggedIn(bool loggedIn);
     void setCurrentBalance(const QString &balance);
-    void setLoginMessage(const QString &message);
-    void setRegistrationMessage(const QString &message);
     void setIsOnline(bool online);
     void handleDatabaseError(const QSqlQuery &query);
 
@@ -72,6 +72,7 @@ private:
     void closeLocalDatabase();
     void createTables();
     QString hashPassword(const QString &password);
+    bool verifyPassword(const QString &password, const QString &storedHash);
 
     QNetworkConfigurationManager *m_networkConfigManager;
 

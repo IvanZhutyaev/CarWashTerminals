@@ -1,19 +1,68 @@
 #include "accountmanager.h"
 #include <QNetworkInformation>
 #include <QDateTime>
+#include <QPasswordDigestor>
+#include <QProcessEnvironment>
+#include <QDir>
+#include <QFile>
+#include <QTextStream>
+#include <QUuid>
+#include <QRegularExpression>
 
-AccountManager::AccountManager(QObject *parent) : QObject(parent) {
+namespace {
+QMap<QString, QString> readEnvironmentFile(const QString &appDir)
+{
+    QMap<QString, QString> env;
+    const QStringList candidates {
+        appDir + ".env",
+        appDir + "../.env",
+        "../.env",
+        "./.env"
+    };
+    for (const QString &path : candidates) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        QTextStream input(&file);
+        while (!input.atEnd()) {
+            QString line = input.readLine().trimmed();
+            if (line.isEmpty() || line.startsWith('#'))
+                continue;
+            qsizetype separator = line.indexOf('=');
+            if (separator > 0)
+                env[line.left(separator).trimmed()] = line.mid(separator + 1).trimmed();
+        }
+        break;
+    }
+    return env;
+}
+
+QString environmentValue(const QMap<QString, QString> &env, const char *name,
+                         const QString &defaultValue = {})
+{
+    const QString processValue = QProcessEnvironment::systemEnvironment().value(QString::fromLatin1(name));
+    if (!processValue.isEmpty())
+        return processValue;
+    return env.value(QString::fromLatin1(name), defaultValue);
+}
+}
+
+AccountManager::AccountManager(const QString &appDir, QObject *parent) : QObject(parent) {
+    const QMap<QString, QString> env = readEnvironmentFile(appDir);
+
     // Central Database (PostgreSQL)
     m_centralDb = QSqlDatabase::addDatabase("QPSQL", "central_db");
-    m_centralDb.setHostName("your_pg_host"); // TODO: Replace with actual host
-    m_centralDb.setPort(5432); // Default PostgreSQL port
-    m_centralDb.setDatabaseName("your_pg_database"); // TODO: Replace with actual database name
-    m_centralDb.setUserName("your_pg_user"); // TODO: Replace with actual user
-    m_centralDb.setPassword("your_pg_password"); // TODO: Replace with actual password
+    m_centralDb.setHostName(environmentValue(env, "DB_HOST", "127.0.0.1"));
+    m_centralDb.setPort(environmentValue(env, "DB_PORT", "5432").toInt());
+    m_centralDb.setDatabaseName(environmentValue(env, "DB_NAME"));
+    m_centralDb.setUserName(environmentValue(env, "DB_USER"));
+    m_centralDb.setPassword(environmentValue(env, "DB_PASSWORD"));
 
     // Local Database (SQLite)
     m_localDb = QSqlDatabase::addDatabase("QSQLITE", "local_db");
-    m_localDb.setDatabaseName("local_users.sqlite"); // Local SQLite database file
+    m_localDb.setDatabaseName(appDir.isEmpty()
+                                  ? "local_users.sqlite"
+                                  : appDir + "local_users.sqlite");
 
     // Network status manager
     m_networkConfigManager = new QNetworkConfigurationManager(this);
@@ -173,14 +222,66 @@ void AccountManager::createTables() {
 }
 
 QString AccountManager::hashPassword(const QString &password) {
-    QByteArray passwordData = password.toUtf8();
-    return QString(QCryptographicHash::hash(passwordData, QCryptographicHash::Sha256).toHex());
+    const QByteArray salt = QUuid::createUuid().toRfc4122();
+    const int iterations = 120000;
+    const QByteArray derived = QPasswordDigestor::deriveKeyPbkdf2(
+        QCryptographicHash::Sha256, password.toUtf8(), salt, iterations, 32);
+    return QString("pbkdf2-sha256$%1$%2$%3")
+        .arg(iterations)
+        .arg(QString::fromLatin1(salt.toHex()))
+        .arg(QString::fromLatin1(derived.toHex()));
+}
+
+bool AccountManager::verifyPassword(const QString &password, const QString &storedHash)
+{
+    const QStringList parts = storedHash.split('$');
+    if (parts.size() == 4 && parts[0] == "pbkdf2-sha256") {
+        bool ok = false;
+        const int iterations = parts[1].toInt(&ok);
+        if (!ok || iterations < 10000)
+            return false;
+        const QByteArray salt = QByteArray::fromHex(parts[2].toLatin1());
+        const QByteArray expected = QByteArray::fromHex(parts[3].toLatin1());
+        const QByteArray actual = QPasswordDigestor::deriveKeyPbkdf2(
+            QCryptographicHash::Sha256, password.toUtf8(), salt, iterations, expected.size());
+        return !expected.isEmpty() && actual == expected;
+    }
+
+    // Temporary migration support for legacy unsalted SHA-256 values.
+    const QByteArray legacy = QCryptographicHash::hash(password.toUtf8(),
+                                                       QCryptographicHash::Sha256).toHex();
+    return storedHash.toLatin1() == legacy;
 }
 
 void AccountManager::registerUser(const QString &phoneNumber, const QString &password) {
     if (!m_isOnline) {
-        setRegistrationMessage("Регистрация временно недоступна: нет подключения к серверу.");
-        emit registrationStatus(false, m_registrationMessage);
+        bool ok;
+        password.toLongLong(&ok);
+        const QString normalizedPhone = phoneNumber.trimmed();
+        if (!QRegularExpression("^\\+?[0-9]{10,15}$").match(normalizedPhone).hasMatch() ||
+            password.length() != 6 || !ok) {
+            setRegistrationMessage("Проверьте номер телефона и шестизначный PIN-код.");
+            emit registrationStatus(false, m_registrationMessage);
+            return;
+        }
+        if (!openLocalDatabase()) {
+            setRegistrationMessage("Не удалось сохранить регистрацию локально.");
+            emit registrationStatus(false, m_registrationMessage);
+            return;
+        }
+        QSqlQuery localQuery(m_localDb);
+        localQuery.prepare("INSERT INTO users (phone_number, password_hash) VALUES (:phone, :password)");
+        localQuery.bindValue(":phone", normalizedPhone);
+        localQuery.bindValue(":password", hashPassword(password));
+        if (!localQuery.exec()) {
+            setRegistrationMessage("Пользователь уже существует или база недоступна.");
+            emit registrationStatus(false, m_registrationMessage);
+            closeLocalDatabase();
+            return;
+        }
+        closeLocalDatabase();
+        setRegistrationMessage("Регистрация сохранена локально и будет синхронизирована.");
+        emit registrationStatus(true, m_registrationMessage);
         return;
     }
 
@@ -192,17 +293,23 @@ void AccountManager::registerUser(const QString &phoneNumber, const QString &pas
 
     bool ok;
     password.toLongLong(&ok);
+    const QString normalizedPhone = phoneNumber.trimmed();
+    if (!QRegularExpression("^\\+?[0-9]{10,15}$").match(normalizedPhone).hasMatch()) {
+        setRegistrationMessage("Введите номер телефона в формате +79991234567.");
+        emit registrationStatus(false, m_registrationMessage);
+        return;
+    }
     if (password.length() != 6 || !ok || password.contains(".")) {
         setRegistrationMessage("Пароль должен быть 6-значным числом.");
         emit registrationStatus(false, m_registrationMessage);
         return;
     }
 
-    QString hashedPassword = hashPassword(password);
+    const QString hashedPassword = hashPassword(password);
 
     QSqlQuery query(m_centralDb);
-    query.prepare("INSERT INTO users (phone_number, password_hash) VALUES (:phone, :password)");
-    query.bindValue(":phone", phoneNumber);
+    query.prepare("INSERT INTO users (phone_number, password_hash) VALUES (:phone, :password) RETURNING id");
+    query.bindValue(":phone", normalizedPhone);
     query.bindValue(":password", hashedPassword);
 
     if (!query.exec()) {
@@ -213,6 +320,19 @@ void AccountManager::registerUser(const QString &phoneNumber, const QString &pas
         }
         emit registrationStatus(false, m_registrationMessage);
     } else {
+        int centralUserId = 0;
+        if (query.next())
+            centralUserId = query.value(0).toInt();
+        if (openLocalDatabase() && centralUserId > 0) {
+            QSqlQuery localQuery(m_localDb);
+            localQuery.prepare("INSERT OR IGNORE INTO users (id, phone_number, password_hash, balance) "
+                               "VALUES (:id, :phone, :password, 0)");
+            localQuery.bindValue(":id", centralUserId);
+            localQuery.bindValue(":phone", normalizedPhone);
+            localQuery.bindValue(":password", hashedPassword);
+            localQuery.exec();
+            closeLocalDatabase();
+        }
         setRegistrationMessage("Регистрация прошла успешно!");
         emit registrationStatus(true, m_registrationMessage);
         // Optionally, automatically log in the user after successful registration
@@ -292,8 +412,39 @@ void AccountManager::updateBalance(int amount) {
         emit loginStatus(false, m_loginMessage);
         return;
     }
+    if (amount <= 0) {
+        setLoginMessage("Сумма пополнения должна быть больше нуля");
+        emit loginStatus(false, m_loginMessage);
+        return;
+    }
     if (!m_isOnline) {
-        setLoginMessage("Пополнение баланса временно недоступно: нет подключения к серверу.");
+        if (openLocalDatabase()) {
+            m_localDb.transaction();
+            QSqlQuery update(m_localDb);
+            update.prepare("UPDATE users SET balance = balance + :amount WHERE id = :id");
+            update.bindValue(":amount", amount);
+            update.bindValue(":id", m_currentUserId);
+            if (update.exec()) {
+                QSqlQuery history(m_localDb);
+                history.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:id, :amount)");
+                history.bindValue(":id", m_currentUserId);
+                history.bindValue(":amount", amount);
+                if (history.exec() && m_localDb.commit()) {
+                    QSqlQuery balance(m_localDb);
+                    balance.prepare("SELECT balance FROM users WHERE id = :id");
+                    balance.bindValue(":id", m_currentUserId);
+                    if (balance.exec() && balance.next())
+                        setCurrentBalance(balance.value(0).toString());
+                    closeLocalDatabase();
+                    setLoginMessage("");
+                    emit loginStatus(true, "Баланс пополнен локально");
+                    return;
+                }
+            }
+            m_localDb.rollback();
+            closeLocalDatabase();
+        }
+        setLoginMessage("Не удалось сохранить пополнение локально.");
         emit loginStatus(false, m_loginMessage);
         return;
     }
@@ -302,6 +453,13 @@ void AccountManager::updateBalance(int amount) {
         emit loginStatus(false, m_loginMessage);
         return;
     }
+    if (!m_centralDb.transaction()) {
+        setLoginMessage("Не удалось начать транзакцию пополнения");
+        emit loginStatus(false, m_loginMessage);
+        closeCentralDatabase();
+        return;
+    }
+
     QSqlQuery query(m_centralDb);
     query.prepare("UPDATE users SET balance = balance + :amount WHERE id = :id");
     query.bindValue(":amount", amount);
@@ -309,6 +467,7 @@ void AccountManager::updateBalance(int amount) {
     if (!query.exec()) {
         setLoginMessage("Ошибка пополнения: " + query.lastError().text());
         emit loginStatus(false, m_loginMessage);
+        m_centralDb.rollback();
         closeCentralDatabase();
         return;
     }
@@ -317,7 +476,13 @@ void AccountManager::updateBalance(int amount) {
     historyQuery.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:user_id, :amount)");
     historyQuery.bindValue(":user_id", m_currentUserId);
     historyQuery.bindValue(":amount", amount);
-    historyQuery.exec(); // Не критично, если не удалось
+    if (!historyQuery.exec()) {
+        setLoginMessage("Ошибка записи истории пополнения");
+        emit loginStatus(false, m_loginMessage);
+        m_centralDb.rollback();
+        closeCentralDatabase();
+        return;
+    }
     // Получаем новый баланс
     QSqlQuery balanceQuery(m_centralDb);
     balanceQuery.prepare("SELECT balance FROM users WHERE id = :id");
@@ -325,6 +490,23 @@ void AccountManager::updateBalance(int amount) {
     if (balanceQuery.exec() && balanceQuery.next()) {
         setCurrentBalance(balanceQuery.value(0).toString());
     }
+    if (!m_centralDb.commit()) {
+        m_centralDb.rollback();
+        setLoginMessage("Ошибка подтверждения пополнения");
+        emit loginStatus(false, m_loginMessage);
+        closeCentralDatabase();
+        return;
+    }
+
+    if (openLocalDatabase()) {
+        QSqlQuery localHistory(m_localDb);
+        localHistory.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:user_id, :amount)");
+        localHistory.bindValue(":user_id", m_currentUserId);
+        localHistory.bindValue(":amount", amount);
+        localHistory.exec();
+        closeLocalDatabase();
+    }
+
     setLoginMessage("");
     emit loginStatus(true, "Баланс успешно пополнен");
     closeCentralDatabase();
@@ -332,7 +514,25 @@ void AccountManager::updateBalance(int amount) {
 
 void AccountManager::loginUser(const QString& phoneNumber, const QString& password) {
     if (!m_isOnline) {
-        setLoginMessage("Вход временно недоступен: нет подключения к серверу.");
+        if (openLocalDatabase()) {
+            QSqlQuery query(m_localDb);
+            query.prepare("SELECT id, balance, password_hash FROM users WHERE phone_number = :phone");
+            query.bindValue(":phone", phoneNumber.trimmed());
+            if (query.exec() && query.next()) {
+                if (verifyPassword(password, query.value(2).toString())) {
+                    m_currentUserId = query.value(0).toString();
+                    setLoggedIn(true);
+                    setCurrentBalance(query.value(1).toString());
+                    setLoginMessage("");
+                    closeLocalDatabase();
+                    emit loginStatus(true, "Вход выполнен по локальной базе");
+                    emit showPersonalAccount();
+                    return;
+                }
+            }
+            closeLocalDatabase();
+        }
+        setLoginMessage("Вход по локальной базе не удался.");
         emit loginStatus(false, m_loginMessage);
         return;
     }
@@ -341,11 +541,10 @@ void AccountManager::loginUser(const QString& phoneNumber, const QString& passwo
         emit loginStatus(false, m_loginMessage);
         return;
     }
-    QString hashedPassword = hashPassword(password);
+    const QString normalizedPhone = phoneNumber.trimmed();
     QSqlQuery query(m_centralDb);
-    query.prepare("SELECT id, balance FROM users WHERE phone_number = :phone AND password_hash = :password");
-    query.bindValue(":phone", phoneNumber);
-    query.bindValue(":password", hashedPassword);
+    query.prepare("SELECT id, balance, password_hash FROM users WHERE phone_number = :phone");
+    query.bindValue(":phone", normalizedPhone);
     if (!query.exec() || !query.next()) {
         setLoginMessage("Неверный номер телефона или пароль.");
         emit loginStatus(false, m_loginMessage);
@@ -354,6 +553,20 @@ void AccountManager::loginUser(const QString& phoneNumber, const QString& passwo
     }
     int userId = query.value(0).toInt();
     int balance = query.value(1).toInt();
+    const QString storedHash = query.value(2).toString();
+    if (!verifyPassword(password, storedHash)) {
+        setLoginMessage("Неверный номер телефона или пароль.");
+        emit loginStatus(false, m_loginMessage);
+        closeCentralDatabase();
+        return;
+    }
+    if (storedHash.startsWith("pbkdf2-sha256$") == false) {
+        QSqlQuery migrateQuery(m_centralDb);
+        migrateQuery.prepare("UPDATE users SET password_hash = :password WHERE id = :id");
+        migrateQuery.bindValue(":password", hashPassword(password));
+        migrateQuery.bindValue(":id", userId);
+        migrateQuery.exec();
+    }
     m_currentUserId = QString::number(userId);
     setLoggedIn(true);
     setCurrentBalance(QString::number(balance));
