@@ -1,23 +1,16 @@
 #include "modbuscontroller.h"
 
 ModbusController::ModbusController(QObject *parent) : QObject(parent) {
-    controlMsgTimer = new QTimer();
+    controlMsgTimer = new QTimer(this);
     error.controlmsg = Errors::MCTimeout;
     error.internal = Errors::No;
     QObject::connect(controlMsgTimer, &QTimer::timeout, this, &ModbusController::controlMsgTimerSlot);
 }
 
 ModbusController::~ModbusController() {
-    if (modbusDevice->state() == QModbusDevice::ConnectedState)
-        modbusDevice->disconnect();
-
     if (modbusDevice)
         modbusDevice->disconnectDevice();
-
-    delete modbusDevice;
-
 }
-
 
 int ModbusController::create() {
     error.internal = Errors::No;
@@ -55,7 +48,7 @@ void ModbusController::DebugDataWriten(QModbusDataUnit::RegisterType table, int 
 
 int ModbusController::connect() {
     error.internal = Errors::No;
-    if (modbusDevice->state() == QModbusDevice::UnconnectedState && modbusDevice){
+    if (modbusDevice && modbusDevice->state() == QModbusDevice::UnconnectedState){
 
         modbusDevice->setConnectionParameter(QModbusDevice::SerialPortNameParameter, config.PortName);
         modbusDevice->setConnectionParameter(QModbusDevice::SerialParityParameter, config.Parity);

@@ -64,14 +64,15 @@ AccountManager::AccountManager(const QString &appDir, QObject *parent) : QObject
                                   ? "local_users.sqlite"
                                   : appDir + "local_users.sqlite");
 
-    // Network status manager
-    connect(QNetworkInformation::instance(), &QNetworkInformation::reachabilityChanged,
-            this, [this](QNetworkInformation::Reachability reachability) {
-                setIsOnline(reachability == QNetworkInformation::Reachability::Online);
-            });
-
-    // Initial network check
-    checkNetworkStatus();
+    // An unconfigured terminal uses SQLite even if a network is available.
+    if (!m_centralDb.databaseName().isEmpty()) {
+        QNetworkInformation::loadDefaultBackend();
+        if (auto *network = QNetworkInformation::instance()) {
+            connect(network, &QNetworkInformation::reachabilityChanged,
+                    this, &AccountManager::checkNetworkStatus);
+        }
+        checkNetworkStatus();
+    }
 
     // Open databases and create tables
     openCentralDatabase();
@@ -127,6 +128,8 @@ void AccountManager::setIsOnline(bool online) {
 }
 
 bool AccountManager::openCentralDatabase() {
+    if (m_centralDb.databaseName().isEmpty())
+        return false;
     if (!m_centralDb.isOpen()) {
         if (!m_centralDb.open()) {
             qWarning() << "Error opening central database:" << m_centralDb.lastError().text();
@@ -368,7 +371,8 @@ void AccountManager::logoutUser() {
 
 void AccountManager::checkNetworkStatus() {
     const QNetworkInformation *information = QNetworkInformation::instance();
-    setIsOnline(information && information->reachability() ==
+    setIsOnline(!m_centralDb.databaseName().isEmpty() && information &&
+                information->reachability() ==
                 QNetworkInformation::Reachability::Online);
 }
 

@@ -1,10 +1,3 @@
-import QtQuick 2.4
+import QtQuick
 
-BalanceForm {
-    id: root
-
-    MouseArea {
-        anchors.fill: parent
-        x: 100
-    }
-}
+BalanceForm {}

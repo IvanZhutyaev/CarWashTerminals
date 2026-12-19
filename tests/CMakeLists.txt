@@ -7,3 +7,12 @@ target_link_libraries(qrcodeprovider_test PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test ${QRENCODE_LIBRARY}
 )
 add_test(NAME qrcodeprovider_test COMMAND qrcodeprovider_test)
+
+add_executable(qml_smoke_test qml_smoke_test.cpp ../IPS4MCO/qml.qrc)
+target_include_directories(qml_smoke_test PRIVATE ../include ../qt-qrcode/lib)
+target_link_libraries(qml_smoke_test PRIVATE Qt6::QuickTest Qt6::QuickControls2 ${QRENCODE_LIBRARY})
+add_test(NAME qml_smoke_test COMMAND qml_smoke_test -input ${CMAKE_CURRENT_SOURCE_DIR})
+set_tests_properties(qml_smoke_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Material"
+    TIMEOUT 30
+)

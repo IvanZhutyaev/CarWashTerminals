@@ -12,6 +12,13 @@ private slots:
         QVERIFY(!image.isNull());
         QCOMPARE(size, image.size());
         QVERIFY(image.width() > 0);
+        // The provider returns a white image if encoding fails.
+        QVERIFY(image.pixelColor(0, 0) == Qt::white);
+        bool hasDarkModule = false;
+        for (int y = 0; y < image.height() && !hasDarkModule; ++y)
+            for (int x = 0; x < image.width() && !hasDarkModule; ++x)
+                hasDarkModule = image.pixelColor(x, y) == Qt::black;
+        QVERIFY(hasDarkModule);
     }
 };
 

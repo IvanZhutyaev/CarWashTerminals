@@ -32,7 +32,7 @@ signals:
     void shopIdChanged();
     void secretKeyChanged();
     void paymentCreated(const QString &paymentUrl, const QString &paymentId);
-    void paymentStatusReceived(const QString &status);
+    void paymentStatusReceived(const QString &status, const QString &paymentId);
     void errorOccurred(const QString &error);
 
 private slots:
@@ -40,6 +40,8 @@ private slots:
     void handleStatusCheckResponse(QNetworkReply *reply);
 
 private:
+    // A reply from a screen that has since been replaced must not complete a new payment.
+    quint64 m_paymentGeneration = 0;
     QString m_shopId;
     QString m_secretKey;
     QNetworkAccessManager *m_networkManager;

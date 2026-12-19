@@ -1,7 +1,7 @@
-import QtQuick 2.4
-import QtQuick.Controls 2.5
-import QtQuick.Layouts 1.12
-import "NewStyledButton.qml"
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import IPS4MCO 1.0
 
 Item {
     id: registrationScreen
@@ -30,6 +30,7 @@ Item {
 
             TextField {
                 id: phoneNumberInput
+                placeholderTextColor: "#bfbfbf"
                 placeholderText: "НОМЕР ТЕЛЕФОНА"
                 font.pixelSize: 20
                 color: "#FFFFFF"
@@ -47,11 +48,14 @@ Item {
 
             TextField {
                 id: passwordInput
+                placeholderTextColor: "#bfbfbf"
                 placeholderText: "ПАРОЛЬ (6 ЦИФР)"
                 font.pixelSize: 20
                 color: "#FFFFFF"
                 echoMode: TextInput.Password
-                inputMask: "999999"
+                maximumLength: 6
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: RegularExpressionValidator { regularExpression: /[0-9]{0,6}/ }
                 background: Rectangle {
                     implicitWidth: 300
                     implicitHeight: 50
@@ -95,7 +99,6 @@ Item {
                 height: 70
                 Layout.alignment: Qt.AlignHCenter
                 onClicked: {
-                    registrationScreen.visible = false
                     window.changePage(Constants.session) // Return to main session screen
                     accountManager.setRegistrationMessage(""); // Clear message on exit
                     console.log("Back button clicked from registration");
@@ -109,11 +112,10 @@ Item {
         function onRegistrationStatus(success, message) {
             if (success) {
                 // Optionally, hide registration screen and go to login/session
-                registrationScreen.visible = false
                 window.changePage(Constants.session)
                 accountManager.setRegistrationMessage(""); // Clear message after successful registration
             }
             // Message will be displayed via property binding
         }
     }
-} 
+}

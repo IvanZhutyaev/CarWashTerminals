@@ -60,29 +60,54 @@ Rectangle {
         }
     }
 
+    onVisibleChanged: {
+        if (!visible) {
+            statusTimer.stop()
+            paymentId = ""
+            isProcessing = false
+        }
+    }
+
+    Timer {
+        id: statusTimer
+        interval: 3000
+        onTriggered: yooKassa.checkPaymentStatus(root.paymentId)
+    }
+
     Connections {
         target: yooKassa
+        enabled: root.visible && root.isProcessing
 
         function onPaymentCreated(paymentUrl, paymentId) {
             root.paymentId = paymentId
-            Qt.openUrlExternally(paymentUrl)
+            if (!paymentUrl.startsWith("https://") || !Qt.openUrlExternally(paymentUrl)) {
+                root.paymentId = ""
+                root.isProcessing = false
+                root.paymentFailed("Не удалось открыть страницу оплаты")
+                return
+            }
+            statusTimer.restart()
         }
 
-        function onPaymentStatusReceived(status) {
-            isProcessing = false
-            if (status === "succeeded") {
-                paymentCompleted()
-            } else if (status === "canceled") {
-                paymentFailed("Платеж отменен")
-            } else if (status === "pending") {
-                // Продолжаем проверять статус
-                yooKassa.checkPaymentStatus(paymentId)
+        function onPaymentStatusReceived(status, id) {
+            if (!root.paymentId || id !== root.paymentId)
+                return
+            if (status !== "succeeded" && status !== "canceled") {
+                statusTimer.restart()
+                return
             }
+            root.paymentId = ""
+            root.isProcessing = false
+            if (status === "succeeded")
+                root.paymentCompleted()
+            else
+                root.paymentFailed("Платёж отменён")
         }
 
         function onErrorOccurred(message) {
-            isProcessing = false
-            paymentFailed(message)
+            root.paymentId = ""
+            root.isProcessing = false
+            root.paymentFailed(message)
         }
     }
-} 
+}

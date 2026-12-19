@@ -56,11 +56,11 @@ namespace cm {
 
 			std::string key;
 
-			const void throwInvalidArgument(const std::string &key);
-			static const void throwInvalidArgumentRawValue(const std::string &raw_value);
-			const void throwOutOfRange(const std::string &id);
-			const void throwBadCast(const int &cast_type);
-			const void throwRunTimeError();
+			void throwInvalidArgument(const std::string &key);
+			static void throwInvalidArgumentRawValue(const std::string &raw_value);
+			void throwOutOfRange(const std::string &id);
+			void throwBadCast(const int &cast_type);
+			void throwRunTimeError();
 
 			std::string intToString(int value);
 			int stringToInt(std::string value);

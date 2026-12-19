@@ -1,7 +1,6 @@
-import QtQuick 2.4
-import QtQuick.Controls 2.5
-import QtQuick.Layouts 1.12
-import "NewStyledButton.qml"
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import IPS4MCO 1.0 // To access backend properties like balance
 
 Item {
@@ -31,6 +30,7 @@ Item {
 
             TextField {
                 id: loginPhoneNumberInput
+                placeholderTextColor: "#bfbfbf"
                 placeholderText: "НОМЕР ТЕЛЕФОНА"
                 font.pixelSize: 20
                 color: "#FFFFFF"
@@ -48,11 +48,14 @@ Item {
 
             TextField {
                 id: loginPasswordInput
+                placeholderTextColor: "#bfbfbf"
                 placeholderText: "ПАРОЛЬ (6 ЦИФР)"
                 font.pixelSize: 20
                 color: "#FFFFFF"
                 echoMode: TextInput.Password
-                inputMask: "999999"
+                maximumLength: 6
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: RegularExpressionValidator { regularExpression: /[0-9]{0,6}/ }
                 background: Rectangle {
                     implicitWidth: 300
                     implicitHeight: 50
@@ -117,16 +120,16 @@ Item {
                 }
                 ListView {
                     id: topUpHistoryView
-                    model: accountManager.getTopUpHistory()
+                    model: accountManager.isLoggedIn ? accountManager.getTopUpHistory() : []
                     delegate: RowLayout {
                         spacing: 10
                         Text {
-                            text: "Сумма: " + model.amount + "₽"
+                            text: "Сумма: " + modelData.amount + "₽"
                             color: "#FFFFFF"
                             font.pixelSize: 16
                         }
                         Text {
-                            text: "Время: " + model.timestamp
+                            text: "Время: " + modelData.timestamp
                             color: "#CCCCCC"
                             font.pixelSize: 14
                         }
@@ -164,8 +167,6 @@ Item {
                 height: 70
                 Layout.alignment: Qt.AlignHCenter
                 onClicked: {
-                    loginScreen.visible = false
-                    personalAccountView.visible = false
                     window.changePage(Constants.session) // Return to main session screen
                     accountManager.setLoginMessage(""); // Clear message on exit
                     console.log("Back button clicked from login");
@@ -192,4 +193,4 @@ Item {
             }
         }
     }
-} 
+}

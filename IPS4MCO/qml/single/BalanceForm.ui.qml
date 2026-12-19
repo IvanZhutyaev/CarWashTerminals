@@ -1,12 +1,8 @@
 import QtQuick 2.4
 import QtQuick.Controls 2.5
 import IPS4MCO 1.0
-import QtGraphicalEffects 1.0
-import "NewStyledButton.qml"
 
 Item {
-    property alias logoImage: logo.source
-    property alias titleText: title.text
     property alias textBalance: text_balance.text
     property alias textTime: text_time.text
     property string textColor: "#fff"
@@ -24,7 +20,7 @@ Item {
     property bool isWaiting: true
 
     width: 600
-    height: 300
+    height: 428
     property alias text_balance: text_balance
     property alias text_time: text_time
 
@@ -40,19 +36,10 @@ Item {
             GradientStop { position: 0.0; color: backgroundTopColor }
             GradientStop { position: 1.0; color: backgroundBottomColor }
         }
-
-        DropShadow {
-            anchors.fill: parent
-            horizontalOffset: 2
-            verticalOffset: 2
-            radius: 8.0
-            samples: 17
-            color: "#80000000"
-            source: parent
-        }
     }
 
     Column {
+        id: balanceColumn
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 20
@@ -60,6 +47,7 @@ Item {
 
         Text {
             id: label_balance
+            anchors.horizontalCenter: parent.horizontalCenter
             font.pixelSize: 36
             font.family: Constants.fontFamily
             font.weight: Font.Bold
@@ -70,7 +58,7 @@ Item {
 
         Text {
             id: text_balance
-            font.pixelSize: 128
+            font.pixelSize: 100
             font.family: Constants.fontFamilyStatic
             font.weight: Font.ExtraBold
             text: backend.balance + "₽"
@@ -80,8 +68,9 @@ Item {
     }
 
     Column {
+        id: controlsColumn
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: text_balance.bottom
+        anchors.top: balanceColumn.bottom
         anchors.topMargin: 20
         spacing: 10
 
@@ -100,21 +89,12 @@ Item {
                     GradientStop { position: 1.0; color: "#80b2ff" }
                 }
 
-                DropShadow {
-                    anchors.fill: parent
-                    horizontalOffset: 2
-                    verticalOffset: 2
-                    radius: 8.0
-                    samples: 17
-                    color: "#80000000"
-                    source: parent
-                }
-
                 Column {
                     anchors.centerIn: parent
                     spacing: 5
                     Text {
                         id: label_time
+                        anchors.horizontalCenter: parent.horizontalCenter
                         font.pixelSize: 20
                         font.family: Constants.fontFamily
                         font.weight: Font.Normal
@@ -124,7 +104,8 @@ Item {
                     }
                     Text {
                         id: text_time
-                        font.pixelSize: 50
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        font.pixelSize: 38
                         font.family: Constants.fontFamilyStatic
                         font.weight: Font.ExtraBold
                         text: backend.time
@@ -152,11 +133,12 @@ Item {
 
     Column {
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: text_balance.bottom
+        anchors.top: controlsColumn.bottom
         anchors.topMargin: 20
         spacing: 10
 
         NewStyledButton {
+            objectName: "topUpButton"
             buttonText: "ПОПОЛНИТЬ БАЛАНС"
             width: 300
             height: 80
@@ -172,4 +154,3 @@ Designer {
     D{i:0;formeditorZoom:2}
 }
 ##^##*/
-

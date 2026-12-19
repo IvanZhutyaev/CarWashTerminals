@@ -4,7 +4,8 @@
 #include <QtQuickControls2/QQuickStyle>
 #include <QtQuick/QQuickView>
 #include <QFile>
-#include <QSettings>
+#include <QDir>
+#include "interfacecfg/colorconfig.h"
 #include <QTextStream>
 #include "engine/engine.h"
 #include "accountmanager/accountmanager.h"
@@ -18,7 +19,6 @@ QMap<QString, QString> loadEnvFile(const QString &path)
     QFile file(path);
     if(!file.open(QIODevice::ReadOnly | QIODevice::Text))
     {
-        qWarning() << "Не удалось открыть .env файл !";
         return env;
     }
 
@@ -45,27 +45,22 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle("Material");
 
-    /*QStringList paths = QCoreApplication::libraryPaths();
-    paths.append(".");
-    paths.append("imageformats");
-    paths.append("platforms");
-    paths.append("sqldrivers");
-    QCoreApplication::setLibraryPaths(paths);
-    */
     QtQrCodeQuickItem::registerQmlTypes();
 
-
-    QString appdir = QGuiApplication::applicationDirPath();
-    #ifdef __linux__
-        appdir = appdir + "/../";
-    #elif _WIN32
-        appdir = appdir + "/../../";
-    #endif
+    QDir root(QCoreApplication::applicationDirPath());
+    if (!root.exists("config/ui.json"))
+        root.cdUp();
+    if (!root.exists("config/ui.json") && QDir::current().exists("config/ui.json"))
+        root = QDir::current();
+    const QString appdir = root.absolutePath() + '/';
 
     LogManager logManager(appdir + FILE_PATH_LOG);
+    colorconfig colors(appdir);
+    colors.readConf(logManager);
     Engine engine_backend(appdir, &logManager);
 
     // Регистрируем провайдер QR-кодов
+    YooKassa yooKassa;
     QQmlApplicationEngine engine;
     engine.addImageProvider(QLatin1String("qr"), new QRCodeProvider());
 
@@ -82,15 +77,15 @@ int main(int argc, char *argv[]) {
             break;
     }
     // Создаем и настраиваем экземпляр YooKassa
-    YooKassa yooKassa;
     yooKassa.setShopId(env["YOO_MONEY_SHOP_ID"]);
     yooKassa.setSecretKey(env["YOO_MONEY_API_KEY"]);
 
+    engine.rootContext()->setContextProperty("color_cfg", &colors);
     engine.rootContext()->setContextProperty("backend", &engine_backend);
     engine.rootContext()->setContextProperty("applicationDirPath", appdir);
     engine.rootContext()->setContextProperty("accountManager", engine_backend.accountManager());
     engine.rootContext()->setContextProperty("yooKassa", &yooKassa);
-    engine.addImportPath(":/imports");
+    engine.addImportPath("qrc:/imports");
 
 
     qApp->setOverrideCursor(QCursor( Qt::BlankCursor ));

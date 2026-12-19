@@ -6,10 +6,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControls2
-                                     SerialPort SerialBus Sql Network NetworkAuth
-                                     Multimedia MultimediaWidgets Svg)
-find_package(Qt6 REQUIRED COMPONENTS Test)
+include(CTest)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2
+                                         SerialPort SerialBus Sql Network Svg)
+find_library(QRENCODE_LIBRARY NAMES qrencode REQUIRED)
 
 set(APP_SOURCES
     IPS4MCO/main.cpp
@@ -22,7 +22,7 @@ set(APP_SOURCES
     IPS4MCO/interfacecfg/colorconfig.cpp
     IPS4MCO/pilotnt/pilotnt.cpp
     src/yookassa.cpp
-    config_manager/configmanager.cpp
+    config_manager/colorschemeparser.cpp
     config_manager/ibasictype.cpp
     config_manager/icomplextype.cpp
     config_manager/itype.cpp
@@ -77,17 +77,12 @@ target_include_directories(IPS4MCO PRIVATE
 )
 
 target_link_libraries(IPS4MCO PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2
-    Qt6::SerialPort Qt6::SerialBus Qt6::Sql Qt6::Network Qt6::NetworkAuth
-    Qt6::Multimedia Qt6::MultimediaWidgets Qt6::Svg
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
+    Qt6::SerialPort Qt6::SerialBus Qt6::Sql Qt6::Network Qt6::Svg
+    ${QRENCODE_LIBRARY}
 )
 
-find_library(QRENCODE_LIBRARY qrencode)
-if(QRENCODE_LIBRARY)
-    target_link_libraries(IPS4MCO PRIVATE ${QRENCODE_LIBRARY})
-else()
-    message(FATAL_ERROR "libqrencode development library is required")
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test QuickTest)
+    add_subdirectory(tests)
 endif()
-
-enable_testing()
-add_subdirectory(tests)

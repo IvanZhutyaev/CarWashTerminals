@@ -1,5 +1,5 @@
 import QtQuick 2.4
-import QtGraphicalEffects 1.12
+import Qt5Compat.GraphicalEffects
 
 Item {
     property bool checked: true
@@ -85,4 +85,3 @@ Designer {
     D{i:0;formeditorZoom:4}
 }
 ##^##*/
-

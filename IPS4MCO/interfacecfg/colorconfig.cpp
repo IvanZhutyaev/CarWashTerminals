@@ -396,7 +396,7 @@ void colorconfig::setInitFinishImg(const QString& visible) {
 
 
 bool colorconfig::checkParam(const std::string& option,
-                             ConfigManager& cfg,
+                             ColorSchemeParser& cfg,
                              LogManager& logmanager,
                              std::function<void (const QString&)> setter,
                              std::function<QString ()> getter) {
@@ -421,10 +421,10 @@ bool colorconfig::checkParam(const std::string& option,
 
 
 bool colorconfig::checkParam(const std::string& option,
-                             ConfigManager& cfg,
+                             ColorSchemeParser& cfg,
                              LogManager& logmanager,
                              std::function<void (const bool&)> setter,
-                             std::function<bool ()> getter) {
+                             std::function<bool ()>) {
 
     if (!cfg.rootObject()->isExist(option)) {
         logmanager.addMsg("Параметр: \"" + QString::fromStdString(option) + "\" не существует в конфигурационном файле.", logmanager.SYBSYS_COLORSCHEME);
@@ -442,7 +442,7 @@ bool colorconfig::checkParam(const std::string& option,
 
 
 bool colorconfig::readConf(LogManager& logmanager) {
-    ConfigManager cfg;
+    ColorSchemeParser cfg;
 
     QString file {appdir + FILE_PATH_CFG};
 

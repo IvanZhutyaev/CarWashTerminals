@@ -1,64 +1,98 @@
 # CarWashTerminals
 
-**CarWashTerminals** is a software suite for managing self-service car wash terminals. The project is implemented using C++ (Qt/QML) and supports PostgreSQL and SQLite databases, as well as integration with YooKassa and QR code generation.
+A C++17 and Qt Quick application for a self-service car wash terminal.
+The interface displays the wash session, balance and time, and provides
+registration, login and payment screens. The controller communicates with
+a PLC over Modbus RTU.
 
-## Main Features
+**Development status** — The UI can be tested without hardware. The application
+expects a real controller for normal operation. Offline synchronization,
+payment reconciliation and recovery after a network failure are still in
+development. Use test credentials only.
 
-- User registration and authorization by phone number
-- User balance management and top-up via terminal
-- Data synchronization between local and central DB
-- Top-up and transaction history
-- Integration with YooKassa for online payments
-- QR code generation for payment
-- Modern QML interface with Material Design support
-- Work with two DB types: PostgreSQL (central) and SQLite (local)
-- Adaptation for touch terminals (fullscreen, large elements)
+## Build and test on Linux
 
-## Project Structure
+The CI configuration uses Qt 6.9.3, CMake, Ninja and GCC on Ubuntu 24.04.
+The application requires Qt 6.5 or later, including Qt Quick Controls, SQL,
+Network, SVG, Serial Bus and Serial Port. Tests also use Qt Test and Qt Quick Test.
+The legacy UI components use the Qt 5 Compatibility module.
 
-- `IPS4MCO/` — main application source code (C++/QML)
-  - `accountmanager/` — user management, registration, authorization, top-up history
-  - `db_manager/`, `engine/`, `controller/`, `pilotnt/` — auxiliary modules
-  - `qml/` — QML UI components (screens, buttons, forms)
-  - `images/`, `fonts/` — UI resources
-- `config_manager/` — module for working with configurations and data types
-- `qt-qrcode/` — library for QR code generation (C++/QML)
-- `audio/` — sound files for the terminal
-- `config/` — configuration files (colors, UI, modbus)
-- `build-*/` — build directories (created automatically during compilation)
+Install the build tools and QR library on Ubuntu.
 
-## Quick Start
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential cmake ninja-build libgl1-mesa-dev libqrencode-dev
+```
 
-1. **Requirements:**
-   - Qt 6.9+ (Qt Quick, Qt SQL, Qt Network)
-   - CMake or qmake
-   - PostgreSQL server (for central DB)
-   - C++17+ compiler
+Install the Qt desktop SDK with Qt Serial Bus, Qt Serial Port and Qt 5
+Compatibility. Set `CMAKE_PREFIX_PATH` to your Qt kit if it is outside the
+system search path. Run these commands from the repository root.
 
-2. **Build:**
-   - Open `IPS4MCO.pro` in Qt Creator or use qmake:
-     ```
-     qmake IPS4MCO.pro
-     make
-     ```
-   - To build the QR library, use the project in `qt-qrcode/`.
+```sh
+export CMAKE_PREFIX_PATH="$HOME/Qt/6.9.3/gcc_64"
+cmake --preset debug
+cmake --build --preset debug --parallel 2
+ctest --preset debug
+```
 
-3. **Run:**
-   - Run the built binary.
-   - To work with the central DB, specify connection parameters in `accountmanager.cpp` (host, user, password, dbname).
-   - For testing, you can use only SQLite (locally).
+Use the `release` preset in all three commands for an optimized build.
+For an application-only build, add `-DBUILD_TESTING=OFF` when configuring.
 
-4. **Configuration:**
-   - Modify the configs in `config/` as needed.
-   - For YooKassa integration, specify your ShopId and SecretKey in `main.cpp`.
+The tests render a QR code and load the application's QML resources offscreen.
+The navigation test uses simulated account, controller and payment objects.
+It checks page transitions, amount selection and repeated payment notifications.
+No database, payment key, display or serial device is required for the tests.
 
-## Main Files
+### Launch
 
-- `IPS4MCO/main.cpp` — entry point, initialization of engine, QML, providers
-- `IPS4MCO/main.qml` — main QML window, screen navigation
-- `IPS4MCO/accountmanager/accountmanager.cpp` — user and balance logic
-- `qt-qrcode/` — QR code generation for payment
+```sh
+./build-debug/IPS4MCO -c
+```
+
+The `-c` flag shows the mouse cursor. The application searches for
+`config/ui.json` beside the executable, then in its parent directory, then
+in the working directory. Keep `config/`, `images/` and `audio/` in that root.
+The process needs write access there for SQLite. Without a PLC, initialization
+can end on the equipment error screen. This is separate from the UI tests.
+
+### Optional qmake build
+
+Use the Qt 6 kit's qmake in a separate build directory.
+
+```sh
+mkdir -p build-qmake
+cd build-qmake
+"$HOME/Qt/6.9.3/gcc_64/bin/qmake" ../IPS4MCO/IPS4MCO.pro
+make -j2
+```
+
+## Configuration
+
+- `config/ui.json` contains program names, assets and UI timings.
+- `config/modbus.json` contains the serial port, baud rate and server address.
+  Check these settings against the controller before connecting hardware.
+- `config/color_scheme.conf` defines the color palette.
+- With no `DB_NAME`, accounts use local SQLite (`local_users.sqlite`).
+  Install the QSQLITE driver for your Qt kit.
+- For PostgreSQL or YooKassa, copy `.env.example` to `.env` in the
+  application root. Fill only the settings required for your test environment.
+  PostgreSQL requires the QPSQL driver and libpq. Keep `.env` out of Git.
+- The PilotNT executable and physical terminal are external dependencies.
+
+## Source layout
+
+| Path | Responsibility |
+| --- | --- |
+| `IPS4MCO/main.cpp`, `IPS4MCO/main.qml` | Application startup and navigation |
+| `IPS4MCO/engine/` | Session states, configuration and logs |
+| `IPS4MCO/controller/`, `IPS4MCO/pilotnt/` | Modbus and bank terminal adapters |
+| `IPS4MCO/accountmanager/` | Accounts, SQLite and PostgreSQL |
+| `IPS4MCO/qml/`, `IPS4MCO/qml.qrc` | Screens, controls and resource manifest |
+| `config_manager/`, `IPS4MCO/interfacecfg/` | Color scheme parser and Qt properties |
+| `include/`, `src/` | QR image provider and YooKassa integration |
+| `tests/` | Qt Test and Qt Quick Test suites |
 
 ## License
 
-The project is distributed under the MIT license. See the `LICENSE` file for details.
+The application is distributed under the [MIT license](LICENSE).
+The bundled [Qt QRCode library](qt-qrcode/LICENSE) has its own license.

@@ -1,6 +1,5 @@
 import QtQuick 2.0
 import QtQuick.Controls 2.5
-import QtGraphicalEffects 1.12
 import IPS4MCO 1.0
 
 Button {
@@ -22,18 +21,8 @@ Button {
         border.width: control.borderWidth
 
         gradient: Gradient {
-            GradientStop { position: 0.0; color: control.topColor }
+            GradientStop { position: 0.0; color: control.checked || control.down ? "#4eb8ff" : control.topColor }
             GradientStop { position: 1.0; color: control.bottomColor }
-        }
-
-        DropShadow {
-            anchors.fill: parent
-            horizontalOffset: 2
-            verticalOffset: 2
-            radius: 8.0
-            samples: 17
-            color: "#80000000" // Dark shadow
-            source: parent
         }
     }
 
@@ -44,6 +33,8 @@ Button {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         color: control.textColor
+        fontSizeMode: Text.Fit
+        minimumPointSize: 8
         wrapMode: Text.WordWrap
     }
-} 
+}

@@ -58,23 +58,23 @@ namespace cm {
 	bool IType::isBool() { return class_type == BOOL_T; }
 
 
-	const void IType::throwInvalidArgument(const std::string &key) {
+	void IType::throwInvalidArgument(const std::string &key) {
 		throw std::invalid_argument("parameter with key equal \"" + key + "\" does not exist");
 	}
 
-	const void IType::throwInvalidArgumentRawValue(const std::string &raw_value) {
+	void IType::throwInvalidArgumentRawValue(const std::string &raw_value) {
 		throw std::invalid_argument("value \"" + raw_value + "\" cant be converted to a type");
 	}
 
-	const void IType::throwOutOfRange(const std::string &id) {
+	void IType::throwOutOfRange(const std::string &id) {
 		throw std::out_of_range("parameter with id equal \"" + id + "\" does not exist");
 	}
 
-	const void IType::throwBadCast(const int &cast_type) {
+	void IType::throwBadCast(const int &cast_type) {
 		throw std::runtime_error("Type " + class_type_ToString() + " cant be cast to " + class_type_ToString(cast_type));
 	}
 
-	const void IType::throwRunTimeError() {
+	void IType::throwRunTimeError() {
 		throw std::runtime_error("Append cant use to " + class_type_ToString());
 	}
 

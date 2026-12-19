@@ -27,3 +27,24 @@ log/
 .vscode/
 .idea/
 .DS_Store
+
+# Qt Creator, qmake and CMake
+*.pro.user*
+*.qmlproject.user*
+*.autosave
+.qmake.stash
+.qmake.cache
+*.app/
+*.so.*
+*.dylib
+moc_predefs.h
+*.moc
+ui_*.h
+*_back.zip
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+.cache/

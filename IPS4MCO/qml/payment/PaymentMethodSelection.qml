@@ -1,8 +1,7 @@
 import QtQuick 2.4
 import QtQuick.Controls 2.5
 import IPS4MCO 1.0
-import QtGraphicalEffects 1.0
-import "NewStyledButton.qml"
+import "../single"
 
 Item {
     id: root
@@ -12,7 +11,15 @@ Item {
     property int selectedAmount: 0
     property string selectedMethod: ""
 
+    onVisibleChanged: {
+        if (visible) {
+            amountSelection.visible = false
+            paymentMethods.visible = true
+        }
+    }
+
     Rectangle {
+        id: paymentMethods
         anchors.fill: parent
         color: color_cfg.background
 
@@ -30,6 +37,7 @@ Item {
             }
 
             NewStyledButton {
+                anchors.horizontalCenter: parent.horizontalCenter
                 buttonText: "КАРТА"
                 width: 400
                 height: 100
@@ -41,7 +49,9 @@ Item {
             }
 
             NewStyledButton {
-                buttonText: "СПБ"
+                anchors.horizontalCenter: parent.horizontalCenter
+                objectName: "sbpButton"
+                buttonText: "СБП"
                 width: 400
                 height: 100
                 onClicked: {
@@ -52,6 +62,7 @@ Item {
             }
 
             NewStyledButton {
+                anchors.horizontalCenter: parent.horizontalCenter
                 buttonText: "НАЛИЧНЫЕ"
                 width: 400
                 height: 100
@@ -63,6 +74,7 @@ Item {
             }
 
             NewStyledButton {
+                anchors.horizontalCenter: parent.horizontalCenter
                 buttonText: "НАЗАД"
                 width: 400
                 height: 100
@@ -105,6 +117,7 @@ Item {
                         model: [50, 100, 200, 300]
 
                         NewStyledButton {
+                            objectName: "amount" + modelData
                             buttonText: modelData + " ₽"
                             width: 200
                             height: 100
@@ -132,14 +145,14 @@ Item {
     function processPayment() {
         switch(selectedMethod) {
             case "card":
-                window.pushScreen("CashlessPayment")
+                window.pushScreen("CashlessPayment", selectedAmount)
                 break
             case "spb":
-                window.pushScreen("SPBPayment")
+                window.pushScreen("SPBPayment", selectedAmount)
                 break
             case "cash":
-                window.pushScreen("CashPayment")
+                window.pushScreen("CashPayment", selectedAmount)
                 break
         }
     }
-} 
+}

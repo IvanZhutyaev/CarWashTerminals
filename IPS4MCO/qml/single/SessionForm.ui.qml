@@ -1,9 +1,5 @@
 import QtQuick 2.4
-import QtGraphicalEffects 1.12
 import IPS4MCO 1.0
-import "NewStyledButton.qml"
-import "NewStyledProgramButton.qml"
-import "AccountMenu.qml"
 
 Item {
     id: container
@@ -42,6 +38,7 @@ Item {
         }
 
         Row {
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: 5
             NewStyledButton {
                 id: btn_weak_pressure
@@ -75,6 +72,7 @@ Item {
         }
 
         Row {
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: 5
             NewStyledProgramButton {
                 id: btn_active_chemistry
@@ -90,6 +88,7 @@ Item {
             }
         }
         Row {
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: 5
             NewStyledProgramButton {
                 id: btn_wax_polish
@@ -112,6 +111,7 @@ Item {
         }
 
         Row {
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: 5
             NewStyledProgramButton {
                 id: btn_pause
@@ -145,18 +145,9 @@ Item {
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: 20
-        textBalance: isWaiting ? "0" : backend.balance
+        textBalance: (container.isWaiting ? 0 : backend.balance) + " ₽"
         textTime: backend.time
         isWaiting: container.isWaiting
-    }
-
-    DropShadow {
-        anchors.fill: balance_component
-        radius: 24
-        samples: 32
-        color: "#80000000"
-        source: balance_component
-        spread: 0.5
     }
 
     AccountMenu {
@@ -169,4 +160,3 @@ Designer {
     D{i:0;formeditorZoom:0.75}
 }
 ##^##*/
-

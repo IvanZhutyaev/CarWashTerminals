@@ -9,6 +9,8 @@ Item {
     height: Constants.height
     property int selectedAmount: 0
 
+    onVisibleChanged: if (!visible) errorDialog.close()
+
     Rectangle {
         anchors.fill: parent
         color: color_cfg.background
@@ -67,7 +69,7 @@ Item {
                     window.popScreen()
                 }
 
-                onPaymentFailed: {
+                onPaymentFailed: function(error) {
                     errorDialog.text = error
                     errorDialog.open()
                 }
@@ -82,12 +84,14 @@ Item {
     Dialog {
         id: errorDialog
         title: "Ошибка"
+        width: Math.min(480, root.width)
+        anchors.centerIn: parent
+        modal: true
         property alias text: errorText.text
         standardButtons: Dialog.Ok
 
-        Label {
+        contentItem: Label {
             id: errorText
-            anchors.fill: parent
             wrapMode: Text.WordWrap
         }
     }

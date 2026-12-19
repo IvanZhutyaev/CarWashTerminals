@@ -37,7 +37,7 @@ namespace cm {
 		return NEED_KEY();
 	}
 
-	void array_t::append(std::string key, IType *value) { 
+	void array_t::append(std::string, IType *value) {
 		append(value);
 	}
 

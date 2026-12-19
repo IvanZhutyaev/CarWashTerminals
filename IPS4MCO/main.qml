@@ -1,9 +1,9 @@
-import QtQuick 2.4
-import QtQuick.Controls 2.5
-import QtQuick.Shapes 1.12
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import IPS4MCO 1.0
 import "qml/single"
-import "qml/payment"
+import "qml/payment" as Payment
 
 
 ApplicationWindow {
@@ -17,7 +17,7 @@ ApplicationWindow {
     color: "#000000" // Set background color to black
 
     // Top header as seen in the new design
-    Row {
+    RowLayout {
         id: topHeader
         width: parent.width
         height: 60 // Adjust height as needed
@@ -25,7 +25,8 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         spacing: 10
-        padding: 20
+        anchors.leftMargin: 20
+        anchors.rightMargin: 20
 
         Text {
             text: "VoDA | Self Service"
@@ -34,12 +35,10 @@ ApplicationWindow {
             font.weight: Font.ExtraBold
             color: "#FFFFFF"
             verticalAlignment: Text.AlignVCenter
-            anchors.verticalCenter: parent.verticalCenter
+            Layout.alignment: Qt.AlignVCenter
         }
 
-        Rectangle {
-            width: 1 // Spacer to push time to the right
-            height: 1
+        Item {
             Layout.fillWidth: true
         }
 
@@ -51,7 +50,7 @@ ApplicationWindow {
             font.weight: Font.ExtraBold
             color: "#FFFFFF"
             verticalAlignment: Text.AlignVCenter
-            anchors.verticalCenter: parent.verticalCenter
+            Layout.alignment: Qt.AlignVCenter
         }
     }
 
@@ -61,41 +60,37 @@ ApplicationWindow {
 
     signal qmlSendPayment(value : int, back_screen : int)
 
-    // New signals for Account Management screens
     signal showRegistrationScreen()
     signal showLoginScreen()
 
     property bool isErrorColorCFG: false
 
-    // Use definition fro, IPS4MCO.Constants
-    function changePage (page) {
-        var visible_page = [false, false, false, false, false, false, false, false, false, false, false, false] // Expanded for all pages
-        visible_page[page] = true
+    property int currentPage: Constants.initialization
+    property int paymentAmount: 0
 
-        p_initialization.visible = visible_page[Constants.initialization]
-        p_error.visible = visible_page[Constants.error]
-        p_session.visible = visible_page[Constants.session]
-        p_registration_screen.visible = visible_page[Constants.registration]
-        p_login_screen.visible = visible_page[Constants.login]
-        p_payment_method_selection.visible = visible_page[Constants.payment_method_selection]
-        p_spb_payment.visible = visible_page[Constants.spb_payment]
-        p_cash_payment.visible = visible_page[Constants.cash_payment]
+    function changePage(page) {
+        currentPage = page
     }
 
-    function pushScreen(screenName) {
-        switch(screenName) {
-            case "PaymentMethodSelection":
-                changePage(Constants.payment_method_selection)
-                break
-            case "SPBPayment":
+    function pushScreen(screenName, amount = 0) {
+        switch (screenName) {
+        case "PaymentMethodSelection":
+            paymentAmount = 0
+            changePage(Constants.payment_method_selection)
+            break
+        case "SPBPayment":
+        case "CashlessPayment":
+        case "CashPayment":
+            if (amount <= 0)
+                return
+            paymentAmount = amount
+            if (screenName === "SPBPayment")
                 changePage(Constants.spb_payment)
-                break
-            case "CashPayment":
-                changePage(Constants.cash_payment)
-                break
-            case "CashlessPayment":
+            else if (screenName === "CashlessPayment")
                 changePage(Constants.cashless_payment)
-                break
+            else
+                changePage(Constants.cash_payment)
+            break
         }
     }
 
@@ -119,14 +114,12 @@ ApplicationWindow {
 
         function onShowWaiting() {
             p_session.isWaiting = true
-            p_session.enabled = false
             p_session.resetButtons()
             changePage(Constants.session)
         }
 
         function onShowSession() {
             p_session.isWaiting = false
-            p_session.enabled = true
             changePage(Constants.session)
         }
 
@@ -140,9 +133,8 @@ ApplicationWindow {
         }
     }
 
-    // New connections for account screens
     Connections {
-        target: window // Connect to signals from this window
+        target: window
         function onShowRegistrationScreen() {
             changePage(Constants.registration)
         }
@@ -152,65 +144,49 @@ ApplicationWindow {
     }
 
 
-    Session {
-        id: p_session
-        anchors.fill: parent // Adjusted to fill below the header
-        anchors.top: topHeader.bottom // Position below the new header
-        anchors.topMargin: 10 // Small margin from the header
-        isWaiting: true
-        enabled: false
-        visible: false
-    }
-
-    Error {
-        id: p_error
-        visible: false
-        anchors.fill: parent // Assuming error covers the whole screen
-        anchors.top: topHeader.bottom
-        anchors.topMargin: 10
-    }
-
-    Initialization {
-        id: p_initialization
-        visible: false
-        anchors.fill: parent // Assuming initialization covers the whole screen
-        anchors.top: topHeader.bottom
-        anchors.topMargin: 10
-    }
-
-    RegistrationScreen {
-        id: p_registration_screen
+    Item {
         anchors.fill: parent
-        // No top margin needed as it will overlay the header
-        visible: false
-    }
+        anchors.topMargin: topHeader.height
 
-    LoginScreen {
-        id: p_login_screen
-        anchors.fill: parent
-        // No top margin needed as it will overlay the header
-        visible: false
-    }
-
-    PaymentMethodSelection {
-        id: p_payment_method_selection
-        anchors.fill: parent
-        visible: false
-    }
-
-    SPBPayment {
-        id: p_spb_payment
-        anchors.fill: parent
-        visible: false
-    }
-
-    CashPayment {
-        id: p_cash_payment
-        anchors.fill: parent
-        visible: false
+        Session {
+            id: p_session
+            anchors.fill: parent
+            isWaiting: true
+            visible: window.currentPage === Constants.session
+        }
+        Error {
+            anchors.fill: parent
+            visible: window.currentPage === Constants.error
+        }
+        Initialization {
+            anchors.fill: parent
+            visible: window.currentPage === Constants.initialization
+        }
+        RegistrationScreen {
+            anchors.fill: parent
+            visible: window.currentPage === Constants.registration
+        }
+        LoginScreen {
+            anchors.fill: parent
+            visible: window.currentPage === Constants.login
+        }
+        Payment.PaymentMethodSelection {
+            anchors.fill: parent
+            visible: window.currentPage === Constants.payment_method_selection
+        }
+        Payment.SPBPayment {
+            anchors.fill: parent
+            selectedAmount: window.paymentAmount
+            visible: window.currentPage === Constants.spb_payment
+        }
+        Payment.CashPayment {
+            anchors.fill: parent
+            visible: window.currentPage === Constants.cash_payment
+        }
+        Payment.CashlessPayment {
+            anchors.fill: parent
+            selectedAmount: window.paymentAmount
+            visible: window.currentPage === Constants.cashless_payment
+        }
     }
 }
-
-
-
-

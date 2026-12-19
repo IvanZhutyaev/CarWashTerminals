@@ -1,7 +1,7 @@
 import QtQuick 2.4
 import QtQuick.Controls 2.5
 import IPS4MCO 1.0
-import QtGraphicalEffects 1.0
+import Qt5Compat.GraphicalEffects
 
 Item {
     id: content

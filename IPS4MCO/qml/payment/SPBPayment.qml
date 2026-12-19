@@ -2,7 +2,7 @@ import QtQuick 2.4
 import QtQuick.Controls 2.5
 import IPS4MCO 1.0
 import QtQuick.Layouts 1.15
-import "NewStyledButton.qml"
+import "../single"
 
 Item {
     id: root
@@ -24,7 +24,7 @@ Item {
 
             Label {
                 Layout.fillWidth: true
-                text: "ОПЛАТА ЧЕРЕЗ СПБ"
+                text: "ОПЛАТА ЧЕРЕЗ СБП"
                 font.pixelSize: 48
                 font.family: Constants.fontFamily
                 font.weight: Font.ExtraBold
@@ -43,7 +43,7 @@ Item {
 
             Label {
                 Layout.fillWidth: true
-                text: "ПРИЛОЖИТЕ КАРТУ\nИЛИ ОТСКАНИРУЙТЕ QR-КОД"
+                text: "ОТСКАНИРУЙТЕ QR-КОД"
                 font.pixelSize: 36
                 font.family: Constants.fontFamily
                 font.weight: Font.Bold
@@ -63,36 +63,7 @@ Item {
                 Layout.preferredWidth: 300
                 Layout.preferredHeight: 300
                 visible: !isProcessing && qrUrl !== ""
-                source: "image://qr/" + encodeURIComponent(qrUrl)
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: "ИЛИ"
-                font.pixelSize: 24
-                font.family: Constants.fontFamily
-                color: color_cfg.first
-                horizontalAlignment: Text.AlignHCenter
-                visible: !isProcessing && qrUrl !== ""
-            }
-
-            Rectangle {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 300
-                Layout.preferredHeight: 200
-                color: color_cfg.background
-                border.color: color_cfg.first
-                border.width: 2
-                radius: 10
-
-                Label {
-                    anchors.centerIn: parent
-                    text: "ПРИЛОЖИТЕ\nКАРТУ\nСЮДА"
-                    font.pixelSize: 24
-                    font.family: Constants.fontFamily
-                    color: color_cfg.first
-                    horizontalAlignment: Text.AlignHCenter
-                }
+                source: qrUrl ? "image://qr/" + encodeURIComponent(qrUrl) : ""
             }
 
             NewStyledButton {
@@ -107,39 +78,57 @@ Item {
         }
     }
 
-    Component.onCompleted: {
-        isProcessing = true
-        yooKassa.createPayment(selectedAmount, "Пополнение баланса через СПБ")
+    onVisibleChanged: {
+        paymentId = ""
+        qrUrl = ""
+        isProcessing = visible && selectedAmount > 0
+        if (isProcessing)
+            yooKassa.createPayment(selectedAmount, "Пополнение баланса через СБП")
+        else
+            errorDialog.close()
     }
 
     Timer {
         id: statusTimer
         interval: 3000
-        repeat: true
-        running: paymentId !== ""
-        onTriggered: {
-            yooKassa.checkPaymentStatus(paymentId)
-        }
+        onTriggered: yooKassa.checkPaymentStatus(root.paymentId)
+    }
+
+    onPaymentIdChanged: {
+        if (paymentId)
+            statusTimer.restart()
+        else
+            statusTimer.stop()
     }
 
     Connections {
         target: yooKassa
+        enabled: root.visible
 
         function onPaymentCreated(paymentUrl, paymentId) {
+            if (!root.isProcessing)
+                return
             root.qrUrl = paymentUrl
             root.paymentId = paymentId
-            isProcessing = false
+            root.isProcessing = false
         }
 
-        function onPaymentStatusReceived(status) {
-            if (status === "succeeded") {
-                backend.updateBalance(selectedAmount)
+        function onPaymentStatusReceived(status, id) {
+            if (!root.paymentId || id !== root.paymentId)
+                return
+            if (status === "succeeded" || status === "canceled") {
+                root.paymentId = ""
+                if (status === "succeeded")
+                    backend.updateBalance(root.selectedAmount)
                 window.popScreen()
+            } else {
+                statusTimer.restart()
             }
         }
 
         function onErrorOccurred(error) {
-            isProcessing = false
+            root.paymentId = ""
+            root.isProcessing = false
             errorDialog.text = error
             errorDialog.open()
         }
@@ -148,13 +137,15 @@ Item {
     Dialog {
         id: errorDialog
         title: "Ошибка"
+        width: Math.min(480, root.width)
+        anchors.centerIn: parent
+        modal: true
         property alias text: errorText.text
         standardButtons: Dialog.Ok
 
-        Label {
+        contentItem: Label {
             id: errorText
-            anchors.fill: parent
             wrapMode: Text.WordWrap
         }
     }
-} 
+}

@@ -1,5 +1,5 @@
-#ifndef CONFIGMANAGER_H
-#define CONFIGMANAGER_H
+#ifndef COLORSCHEMEPARSER_H
+#define COLORSCHEMEPARSER_H
 
 #include <iostream>
 #include <string>
@@ -16,9 +16,9 @@
 #include "type/int_t.h"
 #include "type/bool_t.h"
 
-class ConfigManager {
+class ColorSchemeParser {
 	public:
-		explicit ConfigManager(const std::string &path = "");
+		explicit ColorSchemeParser(const std::string &path = "");
 
 		enum errors {
 			no,

@@ -1,10 +1,10 @@
-#include "configmanager.h"
+#include "colorschemeparser.h"
 
-ConfigManager::ConfigManager(const std::string &path) {
+ColorSchemeParser::ColorSchemeParser(const std::string &path) {
 	setFilePath(path);
 }
 
-cm::IBasicType *ConfigManager::create_type(std::string raw_value) {
+cm::IBasicType *ColorSchemeParser::create_type(std::string raw_value) {
 	if (cm::string_t::isRawString(raw_value)) {
 		return new cm::string_t(raw_value);
 	} else if (cm::int_t::isRawInt(raw_value)) {
@@ -16,11 +16,11 @@ cm::IBasicType *ConfigManager::create_type(std::string raw_value) {
 	return nullptr; 
 }
 
-void ConfigManager::setFilePath(const std::string &path) {
-	ConfigManager::path = path;
+void ColorSchemeParser::setFilePath(const std::string &path) {
+	ColorSchemeParser::path = path;
 }
 
-int ConfigManager::open(std::ios_base::openmode mode) {
+int ColorSchemeParser::open(std::ios_base::openmode mode) {
 	file = new std::fstream();
 
 	if (file->is_open()) 
@@ -34,7 +34,7 @@ int ConfigManager::open(std::ios_base::openmode mode) {
 	return errors::no;
 }
 
-int ConfigManager::close() {
+int ColorSchemeParser::close() {
 	if (!file->is_open())
 		return errors::file_not_open; 
 	
@@ -43,18 +43,18 @@ int ConfigManager::close() {
 	return 0;
 }
 
-cm::IType *ConfigManager::rootObject() {
+cm::IType *ColorSchemeParser::rootObject() {
 	return &root_obj;
 }
 
-int ConfigManager::read(std::stringstream &buffer) {
+int ColorSchemeParser::read(std::stringstream &buffer) {
 	buffer.clear();
 	buffer.seekg (0, buffer.beg);
 
 	return parser(buffer, &root_obj);
 }
 
-int ConfigManager::parser(std::stringstream &buffer, cm::IComplexType *type, const std::string &expect) {
+int ColorSchemeParser::parser(std::stringstream &buffer, cm::IComplexType *type, const std::string &expect) {
 	std::string line;
 	std::string key;
 	std::string value;
@@ -116,7 +116,7 @@ int ConfigManager::parser(std::stringstream &buffer, cm::IComplexType *type, con
 }
 
 
-int ConfigManager::read(const std::string &path) {
+int ColorSchemeParser::read(const std::string &path) {
 	std::stringstream buff;
 
 	if (path != "")
@@ -129,7 +129,7 @@ int ConfigManager::read(const std::string &path) {
 	return 0;
 }
 
-void ConfigManager::removeSpaces(std::string *line) {
+void ColorSchemeParser::removeSpaces(std::string *line) {
 	bool flag_isstring = false;
 	std::string newline = "";
 	std::string line_copy = *line;

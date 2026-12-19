@@ -29,6 +29,7 @@ void YooKassa::setShopId(const QString &shopId)
 
 void YooKassa::createPayment(double amount, const QString &description)
 {
+    const auto generation = ++m_paymentGeneration;
     if (m_shopId.isEmpty() || m_secretKey.isEmpty()) {
         emit errorOccurred("Не настроены идентификатор магазина и секретный ключ ЮKassa");
         return;
@@ -56,7 +57,11 @@ void YooKassa::createPayment(double amount, const QString &description)
 
     QJsonDocument doc(payment);
     QNetworkReply *reply = m_networkManager->post(request, doc.toJson());
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
+        if (generation != m_paymentGeneration) {
+            reply->deleteLater();
+            return;
+        }
         handlePaymentCreationResponse(reply);
     });
 }
@@ -67,8 +72,13 @@ void YooKassa::checkPaymentStatus(const QString &paymentId)
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setRawHeader("Authorization", generateAuthHeader());
 
+    const auto generation = m_paymentGeneration;
     QNetworkReply *reply = m_networkManager->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
+        if (generation != m_paymentGeneration) {
+            reply->deleteLater();
+            return;
+        }
         handleStatusCheckResponse(reply);
     });
 }
@@ -92,6 +102,12 @@ void YooKassa::handlePaymentCreationResponse(QNetworkReply *reply)
     if (response.contains("id") && response.contains("confirmation")) {
         QString paymentId = response["id"].toString();
         QString confirmationUrl = response["confirmation"].toObject()["confirmation_url"].toString();
+        if (confirmationUrl.isEmpty())
+            confirmationUrl = response["confirmation"].toObject()["confirmation_data"].toString();
+        if (paymentId.isEmpty() || confirmationUrl.isEmpty()) {
+            emit errorOccurred("Invalid payment confirmation");
+            return;
+        }
         m_paymentUrls[paymentId] = confirmationUrl;
         emit paymentCreated(confirmationUrl, paymentId);
     } else {
@@ -110,8 +126,8 @@ void YooKassa::handleStatusCheckResponse(QNetworkReply *reply)
     QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
     QJsonObject response = doc.object();
 
-    if (response.contains("status")) {
-        emit paymentStatusReceived(response["status"].toString());
+    if (!response["status"].toString().isEmpty() && !response["id"].toString().isEmpty()) {
+        emit paymentStatusReceived(response["status"].toString(), response["id"].toString());
     } else {
         emit errorOccurred("Invalid response format");
     }
