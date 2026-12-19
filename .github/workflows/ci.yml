@@ -4,24 +4,36 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, release]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build build-essential \
-            qt6-base-dev qt6-declarative-dev qt6-tools-dev-tools \
-            qt6-serialport-dev qt6-multimedia-dev libqrencode-dev
+          sudo apt-get install -y cmake ninja-build build-essential libqrencode-dev libgl1-mesa-dev
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.9.3'
+          modules: 'qtserialbus qtserialport qt5compat'
+          cache: true
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake --preset ${{ matrix.preset }}
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build --preset ${{ matrix.preset }} --parallel 2
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --preset ${{ matrix.preset }}
