@@ -5,20 +5,16 @@ namespace cm {
 	array_t::array_t() : IComplexType(ARRAY_T) {
 	}
 
-	array_t::~array_t() {
-
-	}
-
-	void array_t::append(IType *value) {
-		IType *local_value = value;
-		local_value->setKey(IType::intToString(length()));
-		m_value.push_back(local_value);
+	void array_t::append(std::unique_ptr<IType> value) {
+		if (!value) throw std::invalid_argument("Null configuration node");
+		value->setKey(IType::intToString(length()));
+		m_value.push_back(std::move(value));
 	}
 
 	IType *array_t::value(int id) {
-		if (id > length() - 1)
+		if (id < 0 || id >= length())
 			throwOutOfRange(intToString(id));
-		return m_value.at(id);
+		return m_value.at(id).get();
 	}
 
 	int array_t::length() {
@@ -37,8 +33,8 @@ namespace cm {
 		return NEED_KEY();
 	}
 
-	void array_t::append(std::string, IType *value) {
-		append(value);
+	void array_t::append(std::string, std::unique_ptr<IType> value) {
+		append(std::move(value));
 	}
 
 	IType *array_t::value(std::string id) {

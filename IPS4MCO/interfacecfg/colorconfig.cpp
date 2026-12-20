@@ -453,7 +453,9 @@ bool colorconfig::readConf(LogManager& logmanager) {
 
     try {
         cfg.read(file.toStdString());
-    }  catch (std::exception& e) {
+    } catch (const std::exception &e) {
+        logmanager.addMsg(QString::fromUtf8(e.what()), logmanager.SYBSYS_COLORSCHEME);
+        return true;
     }
 
     if (checkParam("background", cfg, logmanager,

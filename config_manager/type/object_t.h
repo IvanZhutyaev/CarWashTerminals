@@ -11,7 +11,7 @@ namespace cm {
 		public:
 			object_t();
 			explicit object_t(std::string key);
-			~object_t();
+			~object_t() override = default;
 
 			static std::string ROOT_OBJECT() { return "salt*root_object_key*salt"; };
 
@@ -26,7 +26,7 @@ namespace cm {
 			std::string symBegin() override;
 			std::string symEnd() override; 
 			bool needKey() override;
-			void append(std::string key, IType *value) override;
+			void append(std::string key, std::unique_ptr<IType> value) override;
 			IType *value(std::string key) override;
 
 			array_t *toArray() override;
@@ -34,7 +34,7 @@ namespace cm {
 
 		private:
 
-			std::vector<IType*> m_value; 
+			std::vector<std::unique_ptr<IType>> m_value;
 	};
 }
 

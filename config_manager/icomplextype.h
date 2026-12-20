@@ -2,6 +2,7 @@
 #define ICOMPLECTYPE_H
 
 #include "itype.h"
+#include <memory>
 
 namespace cm {
 
@@ -12,7 +13,7 @@ namespace cm {
 			virtual std::string symBegin() = 0;
 			virtual std::string symEnd() = 0; 
 			virtual bool needKey() = 0;
-			virtual void append(std::string key, IType *value) = 0;
+			virtual void append(std::string key, std::unique_ptr<IType> value) = 0;
 
 			std::string toString() override;
 			int toInt() override;

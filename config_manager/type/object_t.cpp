@@ -10,14 +10,10 @@ namespace cm {
 		IType::key = key;
 	}
 
-	object_t::~object_t() {
-
-	}
-
 	IType *object_t::value(int id) {
-		if (id > length() - 1)
+		if (id < 0 || id >= length())
 			throwOutOfRange(intToString(id));
-		return m_value.at(id);
+		return m_value.at(id).get();
 	}
 
 	int object_t::length() {
@@ -28,17 +24,17 @@ namespace cm {
 	std::string object_t::symEnd() { return SYM_END(); }
 	bool object_t::needKey() { return NEED_KEY(); }
 
-	void object_t::append(std::string key, IType *value) {
-		IType *local_value = value;
-		local_value->setKey(key);
-		m_value.push_back(local_value);
+	void object_t::append(std::string key, std::unique_ptr<IType> value) {
+		if (!value) throw std::invalid_argument("Null configuration node");
+		value->setKey(key);
+		m_value.push_back(std::move(value));
 	}
 
 	IType *object_t::value(std::string key) {
-		for (IType *parameter : m_value) {
+		for (const auto &parameter : m_value) {
 
 			if (parameter->isKey(key))
-				return parameter;
+				return parameter.get();
 		}
 		
 		throwInvalidArgument(key);

@@ -21,7 +21,7 @@ namespace cm {
 	}		
 
 	bool string_t::isRawString(std::string raw_value) {
-		return (raw_value.at(0) == '"') && (raw_value.at(raw_value.length() - 1) == '"');
+		return raw_value.size() >= 2 && (raw_value.at(0) == '"') && (raw_value.at(raw_value.length() - 1) == '"');
 	}
 
 	// support special character with length = 2 symbols

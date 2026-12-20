@@ -19,7 +19,7 @@ namespace cm {
 	}		
 
 	bool int_t::isRawInt(std::string raw_value) {
-		return raw_value.find_first_not_of("0123456789") == std::string::npos;
+		return !raw_value.empty() && raw_value.find_first_not_of("0123456789") == std::string::npos;
 	} 
 
 	std::string int_t::toString() {

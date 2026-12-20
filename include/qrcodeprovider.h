@@ -5,7 +5,7 @@
 #include <QImage>
 #include <QPainter>
 #include <QUrl>
-#include <QUrlQuery>
+#include <memory>
 #include "libqrencode/qrencode.h"
 
 class QRCodeProvider : public QQuickImageProvider
@@ -17,8 +17,9 @@ public:
     {
         Q_UNUSED(requestedSize)
         const QString text = QUrl::fromPercentEncoding(id.toUtf8());
-        QRcode *code = QRcode_encodeString(text.toUtf8().constData(), 0,
-                                           QR_ECLEVEL_M, QR_MODE_8, 1);
+        std::unique_ptr<QRcode, decltype(&QRcode_free)> code(
+            QRcode_encodeString(text.toUtf8().constData(), 0, QR_ECLEVEL_M, QR_MODE_8, 1),
+            &QRcode_free);
         if (!code) {
             QImage image(300, 300, QImage::Format_ARGB32);
             image.fill(Qt::white);
@@ -47,7 +48,6 @@ public:
                 }
             }
         }
-        QRcode_free(code);
 
         if (size)
             *size = image.size();

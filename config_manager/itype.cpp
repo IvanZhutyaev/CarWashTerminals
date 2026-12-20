@@ -1,4 +1,5 @@
 #include "itype.h"
+#include <charconv>
 
 namespace cm {
 	IType::IType(int class_type) {
@@ -18,31 +19,21 @@ namespace cm {
 	}
 
 	std::string IType::intToString(int value) {
-		std::string svalue;
-		std::stringstream sstream;
+        return std::to_string(value);
+    }
 
-		sstream << value;
-		sstream >> svalue;
+    int IType::stringToInt(std::string value) {
+        if (value.empty() || value.front() == '-')
+            throw std::invalid_argument("Expected a non-negative integer");
+        int result = 0;
+        const auto end = value.data() + value.size();
+        const auto parsed = std::from_chars(value.data(), end, result);
+        if (parsed.ec != std::errc{} || parsed.ptr != end)
+            throw std::invalid_argument("Invalid or oversized integer");
+        return result;
+    }
 
-		return svalue;
-	}
-
-	int IType::stringToInt(std::string value) {
-		int ivalue;
-		std::stringstream sstream;
-
-		if (value.find_first_not_of("0123456789") != std::string::npos) {
-			throw std::invalid_argument( "value contain non numbers" );
-			return -1;
-		}
-
-		sstream << value;
-		sstream >> ivalue;
-
-		return ivalue;
-	}
-
-	bool IType::isExist(std::string key) {
+    bool IType::isExist(std::string key) {
 		try {
 			this->value(key);
 			return true;

@@ -1,52 +1,25 @@
 #ifndef COLORSCHEMEPARSER_H
 #define COLORSCHEMEPARSER_H
 
-#include <iostream>
-#include <string>
-#include <sstream>
-#include <fstream>
-
-
-#include "itype.h"
-#include "ibasictype.h"
-#include "icomplextype.h"
 #include "type/object_t.h"
-#include "type/array_t.h"
-#include "type/string_t.h"
-#include "type/int_t.h"
-#include "type/bool_t.h"
+#include <memory>
+#include <sstream>
+#include <string>
 
 class ColorSchemeParser {
-	public:
-		explicit ColorSchemeParser(const std::string &path = "");
+public:
+    explicit ColorSchemeParser(const std::string &path = "");
+    void setFilePath(const std::string &path);
+    int read(std::stringstream &buffer);
+    int read(const std::string &path = "");
 
-		enum errors {
-			no,
-			file_already_open,
-			file_not_open,
-		};
+    // Borrowed until the next successful read or destruction of the parser.
+    cm::IType *rootObject() { return root.get(); }
 
-		void setFilePath(const std::string &path);
-		int read(std::stringstream &buffer);
-		int read(const std::string &path = "");
-		cm::IType *rootObject();
-
-		cm::IBasicType *create_type(std::string raw_value);
-
-	private:
-		const char SYMBOL_COMMENT = '#';
-		std::string path;
-		std::fstream *file;
-		cm::object_t root_obj;
-
-
-		int open(std::ios_base::openmode mode = std::fstream::in);
-		int close();
-
-		int parser(std::stringstream &buffer, cm::IComplexType *type, const std::string &expect = "");
-		void removeSpaces(std::string *line);
-
+private:
+    void parse(std::istream &input);
+    std::string path;
+    std::unique_ptr<cm::object_t> root = std::make_unique<cm::object_t>();
 };
 
 #endif
-
