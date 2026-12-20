@@ -10,6 +10,42 @@ expects a real controller for normal operation. Offline synchronization,
 payment reconciliation and recovery after a network failure are still in
 development. Use test credentials only.
 
+## Architecture
+
+`IPS4MCO/main.cpp` creates the concrete adapters, injects them into the services
+and exposes three view models to QML. The services depend on the interfaces
+they consume. The same services run in tests with in-memory implementations.
+
+```mermaid
+flowchart TD
+    UI[QML screens] --> VM[terminal_presentation]
+    VM --> Core[terminal_core]
+    Core --> Ports[AccountRepository, PaymentGateway, WashController, BankTerminal]
+    SQL[SQLite and PostgreSQL] -. implement via SqlAccountRepository .-> Ports
+    Devices[ModbusController and PilotNT] -. implement .-> Ports
+    Network[YooKassa] -. implements .-> Ports
+```
+
+| CMake target | Responsibility |
+| --- | --- |
+| `terminal_core` | Account sessions, online payment attempts, wash states and bank terminal coordination. Uses Qt Core. |
+| `terminal_presentation` | Formats data for QML and routes user actions to the services. |
+| `terminal_adapters` | Implements SQL, HTTP, serial and process operations. Also loads configuration and logs events. |
+| `IPS4MCO` | Wires dependencies, loads QML and registers the QR image provider. |
+
+### Payment lifecycle
+
+Sign in before starting an account top-up. The account session stays with
+the store used at login, even if network availability changes. A payment
+captures the session and amount. The service polls the gateway, accepts only
+the matching request and payment ID, then consumes the attempt before updating
+the balance. SQL commits the balance and history entry in one transaction.
+
+Duplicate protection is in memory. Leaving the payment screen stops local
+polling. The provider may still process the payment. After a restart or a
+failed credit, an operator needs to reconcile the payment. Automatic offline
+synchronization and durable payment reconciliation remain open work.
+
 ## Build and test on Linux
 
 The CI configuration uses Qt 6.9.3, CMake, Ninja and GCC on Ubuntu 24.04.
@@ -39,13 +75,25 @@ Use the `release` preset in all three commands for an optimized build.
 For an application-only build, add `-DBUILD_TESTING=OFF` when configuring.
 
 The tests render a QR code and load the application's QML resources offscreen.
-The navigation test uses simulated account, controller and payment objects.
-It checks page transitions, amount selection and repeated payment notifications.
+The navigation test uses the real C++ account and payment models, temporary
+SQLite storage, a simulated controller and a fake payment gateway. It verifies
+that two success notifications produce one top-up.
 The C++ tests use temporary SQLite databases to verify connection cleanup and
 transaction rollback. They also cover color scheme parsing, configuration,
 payment limits and shutdown. On Unix they run a fake PilotNT process. On Linux
 they exercise Modbus through a pseudo-terminal. The Qt SQLite driver is required.
 No database server, payment key, display or physical serial port is needed.
+
+### Run just the service tests
+
+This build needs Qt Core and Qt Test, a C++17 compiler, CMake and Ninja.
+It skips the GUI, SQL, network, serial modules and QR library.
+
+```sh
+cmake -S . -B build-core -G Ninja -DTERMINAL_CORE_ONLY=ON
+cmake --build build-core
+ctest --test-dir build-core --output-on-failure
+```
 
 ### Launch
 
@@ -88,9 +136,11 @@ make -j2
 | Path | Responsibility |
 | --- | --- |
 | `IPS4MCO/main.cpp`, `IPS4MCO/main.qml` | Application startup and navigation |
-| `IPS4MCO/engine/` | Session states, configuration and logs |
+| `IPS4MCO/application/` | Services and the interfaces for their dependencies |
+| `IPS4MCO/presentation/` | Terminal, account and payment view models |
+| `IPS4MCO/engine/` | Configuration and logging |
 | `IPS4MCO/controller/`, `IPS4MCO/pilotnt/` | Modbus and bank terminal adapters |
-| `IPS4MCO/accountmanager/` | Accounts, SQLite and PostgreSQL |
+| `IPS4MCO/db_manager/` | SQLite and PostgreSQL account repository, SQL connection lifetime |
 | `IPS4MCO/qml/`, `IPS4MCO/qml.qrc` | Screens, controls and resource manifest |
 | `config_manager/`, `IPS4MCO/interfacecfg/` | Color scheme parser and Qt properties |
 | `include/`, `src/` | QR image provider and YooKassa integration |
