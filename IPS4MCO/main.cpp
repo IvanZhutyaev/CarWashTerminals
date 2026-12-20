@@ -9,6 +9,7 @@
 #include "controller/modbuscontroller.h"
 #include "pilotnt/pilotnt.h"
 #include "db_manager/sqlaccountrepository.h"
+#include "db_manager/syncworker.h"
 #include "engine/configmanager.h"
 #include "engine/logmanager.h"
 #include "presentation/accountmodel.h"
@@ -39,11 +40,38 @@ int main(int argc, char *argv[])
     const auto env = ConfigManager::readEnvironment(appdir);
     SqlAccountRepository repository(appdir, env);
     AccountService accounts(repository);
-    YooKassa gateway(env.value("YOO_MONEY_SHOP_ID"), env.value("YOO_MONEY_API_KEY"));
-    PaymentService paymentService(accounts, gateway);
+    QNetworkAccessManager network;
+    YooKassa gateway(env.value("YOO_MONEY_SHOP_ID"), env.value("YOO_MONEY_API_KEY"), network);
+    PaymentService paymentService(accounts, gateway, repository);
+    QTimer::singleShot(0, &paymentService, &PaymentService::recover);
+    SyncWorker sync(appdir, env);
+    QTimer syncTimer;
+    syncTimer.setSingleShot(true);
+    if (!env.value("DB_NAME").isEmpty()) {
+        QObject::connect(&syncTimer, &QTimer::timeout, &sync, [&sync] {
+            if (!sync.isRunning())
+                sync.start();
+        });
+        QObject::connect(&sync, &SyncWorker::synchronized, &syncTimer,
+                         [&, backoff = 5000](bool success) mutable {
+                             if (success) {
+                                 backoff = 5000;
+                                 const auto key = accounts.accountKey();
+                                 if (const auto balance = repository.balance(key);
+                                     balance && *balance != accounts.balance())
+                                     accounts.balanceUpdated(key, *balance);
+                                 syncTimer.start(30000);
+                             } else {
+                                 qWarning() << "Account sync incomplete. Retrying in" << backoff << "ms";
+                                 syncTimer.start(backoff);
+                                 backoff = qMin(300000, backoff * 2);
+                             }
+                         });
+        syncTimer.start(0);
+    }
     ModbusController controller;
     PilotNT bank(appdir);
-    TerminalService terminal(controller, bank);
+    TerminalService terminal(controller, bank, repository);
 
     AccountModel accountModel(accounts);
     PaymentModel paymentModel(paymentService);

@@ -98,7 +98,12 @@ class TerminalCoreTest : public QObject
                 QVERIFY(!other.isLoggedIn());
             }
             QCOMPARE(QSqlDatabase::connectionNames().size(), initial + 1);
-            QVERIFY(service.credit(service.sessionId(), 200));
+            Payment firstPayment{"a", service.accountKey(), "shop", 200, "test", 1, "provider-a"};
+            QVERIFY(repo.begin(firstPayment));
+            QVERIFY(repo.bind(firstPayment.key, firstPayment.providerId));
+            const auto balance = repo.settle(firstPayment);
+            QVERIFY(balance);
+            service.balanceUpdated(firstPayment.account, *balance);
             QCOMPARE(account.currentBalance(), QString("200"));
             QCOMPARE(account.getTopUpHistory().size(), 1);
             account.logoutUser();
@@ -122,7 +127,11 @@ class TerminalCoreTest : public QObject
             QVERIFY(check.exec("CREATE TRIGGER reject_top_up BEFORE INSERT ON top_ups "
                                "BEGIN SELECT RAISE(ABORT, 'rejected'); END"));
             QSignalSpy changed(&account, &AccountModel::currentBalanceChanged);
-            QVERIFY(!service.credit(service.sessionId(), 50));
+            Payment next{"b", service.accountKey(), "shop", 50, "test", 2, "provider-b"};
+            QVERIFY(repo.begin(next));
+            QVERIFY(repo.bind(next.key, next.providerId));
+            QVERIFY(!repo.settle(next));
+            QCOMPARE(repo.unfinished("shop").size(), 1);
             QCOMPARE(changed.size(), 0);
             QVERIFY(check.exec("SELECT balance FROM users"));
             QVERIFY(check.next());
@@ -167,7 +176,10 @@ class TerminalCoreTest : public QObject
         PilotNT bank;
         QPointer<TerminalModel> model;
         {
-            TerminalService service(controller, bank);
+            QTemporaryDir directory;
+            QVERIFY(directory.isValid());
+            SqlAccountRepository db(directory.path());
+            TerminalService service(controller, bank, db);
             TerminalModel backend(service);
             model = &backend;
             QSignalSpy configError(&backend, &TerminalModel::showError);

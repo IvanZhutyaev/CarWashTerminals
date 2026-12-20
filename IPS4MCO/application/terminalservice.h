@@ -1,5 +1,6 @@
 #pragma once
 #include "hardware.h"
+#include "bankjournal.h"
 #include "errors.h"
 #include <QTimer>
 #include <QElapsedTimer>
@@ -18,7 +19,7 @@ class TerminalService final : public QObject
 {
     Q_OBJECT
   public:
-    TerminalService(WashController &controller, BankTerminal &bankTerminal);
+    TerminalService(WashController &controller, BankTerminal &bankTerminal, BankJournal &journal);
     void start(const TerminalTimings &settings, int configurationError = Errors::No);
     void selectButtons(int buttons);
     void clearQr();
@@ -65,6 +66,9 @@ class TerminalService final : public QObject
     QElapsedTimer bankTimer;
     WashController &controller;
     BankTerminal &bankTerminal;
+    BankJournal &journal;
+    QString saleKey;
+    void finishSale(BankJournal::State state);
     TerminalTimings timings;
     QTimer timer;
     QTimer delayTimer;

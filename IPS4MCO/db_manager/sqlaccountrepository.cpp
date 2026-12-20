@@ -2,7 +2,7 @@
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QCryptographicHash>
-#include <QNetworkInformation>
+#include <QDir>
 #include <QDateTime>
 #include <QPasswordDigestor>
 #include <QScopeGuard>
@@ -10,36 +10,6 @@
 
 namespace
 {
-std::optional<qint64> applyTopUp(QSqlDatabase &database, qint64 userId, int amount)
-{
-    if (!database.transaction())
-        return std::nullopt;
-    auto rollback = qScopeGuard([&database] { database.rollback(); });
-    QSqlQuery query(database);
-    query.prepare("UPDATE users SET balance = balance + :amount WHERE id = :id");
-    query.bindValue(":amount", amount);
-    query.bindValue(":id", userId);
-    if (!query.exec() || query.numRowsAffected() != 1)
-        return std::nullopt;
-
-    query.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:id, :amount)");
-    query.bindValue(":id", userId);
-    query.bindValue(":amount", amount);
-    if (!query.exec())
-        return std::nullopt;
-
-    query.prepare("SELECT balance FROM users WHERE id = :id");
-    query.bindValue(":id", userId);
-    if (!query.exec() || !query.next())
-        return std::nullopt;
-    bool ok = false;
-    const auto balance = query.value(0).toLongLong(&ok);
-    query.finish();
-    if (!ok || !database.commit())
-        return std::nullopt;
-    rollback.dismiss();
-    return balance;
-}
 QString hashPassword(const QString &password)
 {
     const QByteArray salt = QUuid::createUuid().toRfc4122();
@@ -72,98 +42,155 @@ bool verifyPassword(const QString &password, const QString &storedHash)
     return storedHash.toLatin1() == legacy;
 }
 
+QString uuid()
+{
+    return QUuid::createUuid().toString(QUuid::WithoutBraces);
+}
+
+bool schema(QSqlDatabase &db, bool central)
+{
+    const QString key = central ? "SERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT";
+    QSqlQuery q(db);
+    if (!q.exec(QString("CREATE TABLE IF NOT EXISTS users (id %1, phone_number VARCHAR(20) UNIQUE NOT NULL, "
+                        "password_hash TEXT NOT NULL, balance INTEGER DEFAULT 0)")
+                    .arg(key)) ||
+        !q.exec(QString("CREATE TABLE IF NOT EXISTS top_ups (id %1, user_id INTEGER REFERENCES users(id), "
+                        "amount INTEGER NOT NULL, timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+                    .arg(key)) ||
+        !q.exec("CREATE TABLE IF NOT EXISTS account_links (user_id INTEGER PRIMARY KEY REFERENCES users(id), "
+                "account_key TEXT UNIQUE NOT NULL, state TEXT NOT NULL)") ||
+        !q.exec(
+            QString(
+                "CREATE TABLE IF NOT EXISTS payment_ledger (operation_key TEXT PRIMARY KEY, "
+                "account_key TEXT NOT NULL REFERENCES account_links(account_key), merchant TEXT NOT NULL, "
+                "provider_id TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount > 0), "
+                "recorded_at BIGINT NOT NULL, synced INTEGER NOT NULL, %1 UNIQUE(merchant,provider_id))")
+                .arg(central ? "sequence_id BIGSERIAL," : "")) ||
+        !q.exec(central
+                    ? "CREATE INDEX IF NOT EXISTS payment_sequence ON payment_ledger(account_key,sequence_id)"
+                    : "CREATE INDEX IF NOT EXISTS payment_outbox ON payment_ledger(account_key,synced)"))
+        return false;
+    if (central)
+        return true;
+    return q.exec("CREATE TABLE IF NOT EXISTS sync_progress (account_key TEXT PRIMARY KEY, last_seq INTEGER "
+                  "NOT NULL)") &&
+           q.exec(
+               "CREATE TABLE IF NOT EXISTS bank_journal (sale_key TEXT PRIMARY KEY, kopecks INTEGER NOT NULL,"
+               "created_at INTEGER NOT NULL, state TEXT NOT NULL)") &&
+           q.exec("CREATE TABLE IF NOT EXISTS payment_journal (operation_key TEXT PRIMARY KEY, "
+                  "account_key TEXT NOT NULL REFERENCES account_links(account_key), merchant TEXT NOT NULL, "
+                  "amount INTEGER NOT NULL CHECK(amount>0), description TEXT NOT NULL, created_at INTEGER "
+                  "NOT NULL, "
+                  "provider_id TEXT, confirmation TEXT, state TEXT NOT NULL, UNIQUE(merchant,provider_id))");
+}
+
+bool addLink(QSqlDatabase &db, qint64 id, const QString &key, const QString &state)
+{
+    QSqlQuery q(db);
+    q.prepare("INSERT INTO account_links(user_id,account_key,state) VALUES(?,?,?)");
+    q.addBindValue(id);
+    q.addBindValue(key);
+    q.addBindValue(state);
+    return q.exec();
+}
+
 } // namespace
+
+bool SqlAccountRepository::insertUser(QSqlDatabase &db, const QString &phone, const QString &hash,
+                                      const QString &key, const QString &state)
+{
+    QSqlQuery q(db);
+    q.prepare("INSERT INTO users(phone_number,password_hash) VALUES(?,?) RETURNING id");
+    q.addBindValue(phone);
+    q.addBindValue(hash);
+    if (!q.exec() || !q.next())
+        return false;
+    const auto id = q.value(0).toLongLong();
+    q.finish();
+    return addLink(db, id, key, state);
+}
 
 SqlAccountRepository::SqlAccountRepository(const QString &appDir, const QMap<QString, QString> &env)
 {
-
-    const auto databaseName = env.value("DB_NAME");
-    if (!databaseName.isEmpty()) {
+    configured = !env.value("DB_NAME").isEmpty();
+    if (configured) {
         m_central.configure("QPSQL");
-        m_central.db.setDatabaseName(databaseName);
-        m_central.db.setHostName(env.value("DB_HOST", "127.0.0.1"));
-        m_central.db.setPort(env.value("DB_PORT", "5432").toInt());
-        m_central.db.setUserName(env.value("DB_USER"));
-        m_central.db.setPassword(env.value("DB_PASSWORD"));
+        auto &db = m_central.db;
+        db.setDatabaseName(env.value("DB_NAME"));
+        db.setHostName(env.value("DB_HOST", "127.0.0.1"));
+        db.setPort(env.value("DB_PORT", "5432").toInt());
+        db.setUserName(env.value("DB_USER"));
+        db.setPassword(env.value("DB_PASSWORD"));
+        const bool local =
+            db.hostName() == "localhost" || db.hostName() == "127.0.0.1" || db.hostName().startsWith('/');
+        db.setConnectOptions(local ? "connect_timeout=3;sslmode=prefer"
+                                   : "connect_timeout=3;sslmode=verify-full");
     }
-
-    // Local Database (SQLite)
     m_local.configure("QSQLITE");
-    m_local.db.setDatabaseName(appDir.isEmpty() ? "local_users.sqlite" : appDir + "local_users.sqlite");
+    auto &db = m_local.db;
+    db.setDatabaseName(QDir(appDir).filePath("local_users.sqlite"));
+    db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=1500");
+    if (db.open()) {
+        QSqlQuery q(db);
+        localReady = q.exec("PRAGMA foreign_keys=ON") && q.exec("PRAGMA journal_mode=WAL") &&
+                     q.exec("PRAGMA synchronous=FULL") && schema(db, false);
+    }
+    if (!localReady)
+        qWarning() << "Local account and payment storage unavailable";
+}
 
-    if (!m_central.db.databaseName().isEmpty())
-        QNetworkInformation::loadDefaultBackend();
-    open(AccountStore::Local);
-    m_local.db.close();
+bool SqlAccountRepository::openCentral()
+{
+    auto &db = m_central.db;
+    if (!configured || !db.isValid() || !db.open())
+        return false;
+    QSqlQuery q(db);
+    return q.exec("SET client_min_messages=warning") && q.exec("SET statement_timeout = '5s'") &&
+           q.exec("SET lock_timeout = '2s'") && schema(db, true);
 }
 
 AccountStore SqlAccountRepository::preferredStore() const
 {
-    const auto *network = QNetworkInformation::instance();
-    const bool online = network && network->reachability() == QNetworkInformation::Reachability::Online;
-    return online && !m_central.db.databaseName().isEmpty() ? AccountStore::Central : AccountStore::Local;
-}
-
-QSqlDatabase &SqlAccountRepository::database(AccountStore store)
-{
-    return store == AccountStore::Central ? m_central.db : m_local.db;
-}
-
-bool SqlAccountRepository::open(AccountStore store)
-{
-    auto &db = database(store);
-    if (!db.isValid() || !db.open())
-        return false;
-    const bool central = store == AccountStore::Central;
-    bool &ready = central ? centralReady : localReady;
-    if (ready)
-        return true;
-    const QString key = central ? "SERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT";
-    QSqlQuery query(db);
-    ready = query.exec(QString("CREATE TABLE IF NOT EXISTS users (id %1, "
-                               "phone_number VARCHAR(20) UNIQUE NOT NULL, "
-                               "password_hash TEXT NOT NULL, balance INTEGER DEFAULT 0)")
-                           .arg(key)) &&
-            query.exec(QString("CREATE TABLE IF NOT EXISTS top_ups (id %1, "
-                               "user_id INTEGER REFERENCES users(id), amount INTEGER NOT NULL, "
-                               "timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
-                           .arg(key));
-    if (!ready) {
-        qWarning() << "Account schema:" << query.lastError().text();
-        db.close();
-    }
-    return ready;
+    return configured ? AccountStore::Central : AccountStore::Local;
 }
 
 Registration SqlAccountRepository::create(AccountStore store, const QString &phone, const QString &pin)
 {
-    if (!open(store))
+    if (!localReady)
         return Registration::Unavailable;
-    auto &db = database(store);
-    const auto close = qScopeGuard([&db] { db.close(); });
+    auto &local = m_local.db;
+    QSqlQuery check(local);
+    check.prepare("SELECT 1 FROM users WHERE phone_number=?");
+    check.addBindValue(phone);
+    if (!check.exec())
+        return Registration::Unavailable;
+    if (check.next())
+        return Registration::Duplicate;
+    check.finish();
+
+    const auto key = uuid();
     const auto hash = hashPassword(pin);
-    QSqlQuery query(db);
-    QString statement = "INSERT INTO users (phone_number, password_hash) VALUES (:phone, :hash)";
-    if (store == AccountStore::Central)
-        statement += " RETURNING id";
-    query.prepare(statement);
-    query.bindValue(":phone", phone);
-    query.bindValue(":hash", hash);
-    if (!query.exec()) {
-        const auto code = query.lastError().nativeErrorCode();
-        return code == "23505" || code == "2067" || code == "19" ? Registration::Duplicate
-                                                                 : Registration::Unavailable;
+    const bool online = store == AccountStore::Central && openCentral();
+    const auto close = qScopeGuard([this] { m_central.db.close(); });
+    if (online) {
+        auto &central = m_central.db;
+        QSqlQuery existing(central);
+        existing.prepare("SELECT 1 FROM users WHERE phone_number=?");
+        existing.addBindValue(phone);
+        if (!existing.exec())
+            return Registration::Unavailable;
+        if (existing.next())
+            return Registration::Duplicate;
+        existing.finish();
+        if (!central.transaction() || !insertUser(central, phone, hash, key, "linked") || !central.commit()) {
+            central.rollback();
+            return Registration::Unavailable;
+        }
     }
-    if (store == AccountStore::Central && query.next() && open(AccountStore::Local)) {
-        const auto closeLocal = qScopeGuard([this] { m_local.db.close(); });
-        QSqlQuery cache(m_local.db);
-        cache.prepare(
-            "INSERT OR IGNORE INTO users (id, phone_number, password_hash) VALUES (:id,:phone,:hash)");
-        cache.bindValue(":id", query.value(0));
-        cache.bindValue(":phone", phone);
-        cache.bindValue(":hash", hash);
-        if (!cache.exec())
-            qWarning() << "Could not cache registration";
+    if (!local.transaction() || !insertUser(local, phone, hash, key, online ? "linked" : "new") ||
+        !local.commit()) {
+        local.rollback();
+        return Registration::Unavailable;
     }
     return Registration::Created;
 }
@@ -171,70 +198,109 @@ Registration SqlAccountRepository::create(AccountStore store, const QString &pho
 std::optional<Account> SqlAccountRepository::authenticate(AccountStore store, const QString &phone,
                                                           const QString &pin)
 {
-    if (!open(store))
+    if (!localReady)
         return std::nullopt;
-    auto &db = database(store);
-    const auto close = qScopeGuard([&db] { db.close(); });
-    QSqlQuery query(db);
-    query.prepare("SELECT id, balance, password_hash FROM users WHERE phone_number = :phone");
-    query.bindValue(":phone", phone);
-    if (!query.exec() || !query.next())
+    const bool online = store == AccountStore::Central && openCentral();
+    const auto close = qScopeGuard([this] { m_central.db.close(); });
+    auto &db = online ? m_central.db : m_local.db;
+    QSqlQuery q(db);
+    q.prepare("SELECT u.id,u.password_hash,l.account_key,u.balance FROM users u LEFT JOIN account_links l "
+              "ON u.id=l.user_id WHERE u.phone_number=?");
+    q.addBindValue(phone);
+    if (!q.exec())
         return std::nullopt;
-    const QString hash = query.value(2).toString();
+    if (!q.next()) {
+        if (online) {
+            QSqlQuery queued(m_local.db);
+            queued.prepare(
+                "SELECT 1 FROM users JOIN account_links ON id=user_id WHERE phone_number=? AND state='new'");
+            queued.addBindValue(phone);
+            if (queued.exec() && queued.next())
+                return authenticate(AccountStore::Local, phone, pin);
+        }
+        return std::nullopt;
+    }
+    const auto id = q.value(0).toLongLong();
+    auto hash = q.value(1).toString();
+    QString key = q.value(2).toString();
+    const auto openingBalance = q.value(3).toLongLong();
+    q.finish();
     if (!verifyPassword(pin, hash))
         return std::nullopt;
-    const Account user{query.value(0).toLongLong(), query.value(1).toLongLong()};
-    query.finish();
+    if (key.isEmpty()) {
+        key = uuid();
+        if (!addLink(db, id, key, online ? "linked" : "legacy"))
+            return std::nullopt;
+    }
     if (!hash.startsWith("pbkdf2-sha256$")) {
-        query.prepare("UPDATE users SET password_hash = :hash WHERE id = :id");
-        query.bindValue(":hash", hashPassword(pin));
-        query.bindValue(":id", user.id);
-        if (!query.exec())
-            qWarning() << "Could not upgrade password hash";
+        q.prepare("UPDATE users SET password_hash=? WHERE id=?");
+        hash = hashPassword(pin);
+        q.addBindValue(hash);
+        q.addBindValue(id);
+        if (!q.exec())
+            return std::nullopt;
     }
-    return user;
-}
 
-std::optional<qint64> SqlAccountRepository::credit(AccountStore store, qint64 id, int amount)
-{
-    if (!open(store))
-        return std::nullopt;
-    auto &db = database(store);
-    const auto close = qScopeGuard([&db] { db.close(); });
-    const auto balance = applyTopUp(db, id, amount);
-    if (balance && store == AccountStore::Central && open(AccountStore::Local)) {
-        const auto closeLocal = qScopeGuard([this] { m_local.db.close(); });
-        QSqlQuery phone(db);
-        phone.prepare("SELECT phone_number FROM users WHERE id = :id");
-        phone.bindValue(":id", id);
-        if (phone.exec() && phone.next()) {
-            QSqlQuery cache(m_local.db);
-            cache.prepare("INSERT INTO top_ups (user_id, amount) SELECT id, :amount FROM users "
-                          "WHERE id = :id AND phone_number = :phone");
-            cache.bindValue(":id", id);
-            cache.bindValue(":phone", phone.value(0));
-            cache.bindValue(":amount", amount);
-            if (!cache.exec())
-                qWarning() << "Could not cache top-up";
+    auto &local = m_local.db;
+    if (online) {
+        QSqlQuery cache(local);
+        cache.prepare(
+            "SELECT u.id,u.password_hash,l.account_key,u.balance FROM users u LEFT JOIN account_links l "
+            "ON u.id=l.user_id WHERE u.phone_number=?");
+        cache.addBindValue(phone);
+        if (!cache.exec())
+            return std::nullopt;
+        if (cache.next()) {
+            const auto localId = cache.value(0).toLongLong();
+            const auto existing = cache.value(2).toString();
+            const auto cachedHash = cache.value(1).toString();
+            const auto cachedBalance = cache.value(3).toLongLong();
+            cache.finish();
+            if (existing.isEmpty()) {
+                // A nonzero legacy balance may contain unreconciled offline payments.
+                if (cachedBalance != 0 && cachedBalance != openingBalance) {
+                    qWarning() << "Legacy balance requires reconciliation before linking";
+                    return std::nullopt;
+                }
+                if (!verifyPassword(pin, cachedHash) || !addLink(local, localId, key, "linked"))
+                    return std::nullopt;
+            } else if (existing != key) {
+                return std::nullopt;
+            }
+            if (cachedHash != hash) {
+                cache.prepare("UPDATE users SET password_hash=? WHERE id=?");
+                cache.addBindValue(hash);
+                cache.addBindValue(localId);
+                if (!cache.exec())
+                    return std::nullopt;
+            }
+        } else {
+            cache.finish();
+            if (!local.transaction() || !insertUser(local, phone, hash, key, "linked") || !local.commit()) {
+                local.rollback();
+                return std::nullopt;
+            }
         }
+        if (!syncAccount(key))
+            return std::nullopt;
     }
-    return balance;
+    QSqlQuery result(local);
+    result.prepare("SELECT u.id,u.balance FROM users u JOIN account_links l ON l.user_id=u.id "
+                   "WHERE l.account_key=? AND l.state<>'conflict'");
+    result.addBindValue(key);
+    if (!result.exec() || !result.next())
+        return std::nullopt;
+    return Account{result.value(0).toLongLong(), result.value(1).toLongLong(), key};
 }
 
-QList<TopUp> SqlAccountRepository::history(AccountStore store, qint64 id)
+QList<TopUp> SqlAccountRepository::history(AccountStore, qint64 id)
 {
     QList<TopUp> rows;
-    if (!open(store))
-        return rows;
-    auto &db = database(store);
-    const auto close = qScopeGuard([&db] { db.close(); });
-    QSqlQuery query(db);
-    query.prepare(
-        "SELECT amount, timestamp FROM top_ups WHERE user_id = :id ORDER BY timestamp DESC, id DESC");
-    query.bindValue(":id", id);
-    if (query.exec()) {
-        while (query.next())
-            rows.append(TopUp{query.value(0).toInt(), query.value(1).toDateTime()});
-    }
+    QSqlQuery q(m_local.db);
+    q.prepare("SELECT amount,timestamp FROM top_ups WHERE user_id=? ORDER BY timestamp DESC,id DESC");
+    q.addBindValue(id);
+    if (q.exec())
+        while (q.next())
+            rows.append(TopUp{q.value(0).toInt(), q.value(1).toDateTime()});
     return rows;
 }

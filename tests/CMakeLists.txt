@@ -21,3 +21,13 @@ add_executable(terminal_core_test terminal_core_test.cpp)
 target_link_libraries(terminal_core_test PRIVATE terminal_presentation terminal_adapters Qt6::Test)
 add_test(NAME terminal_core_test COMMAND terminal_core_test)
 set_tests_properties(terminal_core_test PROPERTIES TIMEOUT 60)
+
+add_executable(recovery_test recovery_test.cpp)
+target_link_libraries(recovery_test PRIVATE terminal_adapters Qt6::Test)
+add_test(NAME recovery_test COMMAND recovery_test)
+set_tests_properties(recovery_test PROPERTIES TIMEOUT 30)
+
+add_executable(sync_test sync_test.cpp)
+target_link_libraries(sync_test PRIVATE terminal_adapters Qt6::Test)
+add_test(NAME sync_test COMMAND sync_test)
+set_tests_properties(sync_test PROPERTIES TIMEOUT 60 SKIP_REGULAR_EXPRESSION "SKIP +:")

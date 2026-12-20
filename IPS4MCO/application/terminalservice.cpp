@@ -1,8 +1,8 @@
 #include "terminalservice.h"
 #include <limits>
 
-TerminalService::TerminalService(WashController &device, BankTerminal &bank)
-    : controller(device), bankTerminal(bank)
+TerminalService::TerminalService(WashController &device, BankTerminal &bank, BankJournal &storage)
+    : controller(device), bankTerminal(bank), journal(storage)
 {
     connect(&bankTerminal, &BankTerminal::finished, this, &TerminalService::paymentBankHandler);
     timer.setInterval(10);
@@ -17,6 +17,9 @@ TerminalService::TerminalService(WashController &device, BankTerminal &bank)
 
 void TerminalService::start(const TerminalTimings &settings, int configurationError)
 {
+    const int unresolved = journal.unresolvedSales();
+    if (unresolved > 0)
+        emit logMessage(tr("Платежи PilotNT для ручной сверки: %1").arg(unresolved), "PNT");
     timings = settings;
     state = State::Initialization;
     emit showInitialization(0);
@@ -168,7 +171,7 @@ int TerminalService::sessionTransition()
 
 void TerminalService::payByTerminal(int rubles, int backScreen)
 {
-    if (bankTerminal.isRunning() || bankPhase != BankPhase::Idle)
+    if (!saleKey.isEmpty() || bankTerminal.isRunning() || bankPhase != BankPhase::Idle)
         return;
     constexpr int kopecksPerRuble = 100;
     if (rubles <= 0 || rubles > std::numeric_limits<quint16>::max() / kopecksPerRuble) {
@@ -179,12 +182,32 @@ void TerminalService::payByTerminal(int rubles, int backScreen)
     returnScreen = backScreen == 2   ? ReturnScreen::Waiting
                    : backScreen == 3 ? ReturnScreen::Session
                                      : ReturnScreen::None;
-    if (bankTerminal.startSale(rubles * kopecksPerRuble))
-        emit showPaymentLoading(0);
+    const auto amount = static_cast<quint16>(rubles * kopecksPerRuble);
+    saleKey = journal.startSale(amount);
+    if (saleKey.isEmpty()) {
+        emit showPaymentError();
+        return;
+    }
+    if (!bankTerminal.startSale(amount)) {
+        finishSale(BankJournal::State::Declined);
+        emit showPaymentError();
+        return;
+    }
+    emit showPaymentLoading(0);
+}
+
+void TerminalService::finishSale(BankJournal::State state)
+{
+    if (saleKey.isEmpty())
+        return;
+    if (!journal.recordSale(saleKey, state) || state == BankJournal::State::Review)
+        emit logMessage(tr("Проверьте платёж PilotNT %1").arg(saleKey), "PNT");
+    saleKey.clear();
 }
 
 void TerminalService::paymentBankErrorMessage(int code, QString text)
 {
+    finishSale(BankJournal::State::Review);
     emit bankFailure(code, text);
     emit showPaymentError();
     QTimer::singleShot(timings.bankErrorMs, this, &TerminalService::showWaiting);
@@ -192,11 +215,17 @@ void TerminalService::paymentBankErrorMessage(int code, QString text)
 
 void TerminalService::paymentBankHandler(BankTerminal::Result result, int code)
 {
+    if (saleKey.isEmpty() || bankPhase != BankPhase::Idle)
+        return;
     using Result = BankTerminal::Result;
     switch (result) {
     case Result::Success:
         if (bankTerminal.isCloseSession()) {
             paymentBankErrorMessage(code, "оплата не произведена");
+            return;
+        }
+        if (!journal.recordSale(saleKey, BankJournal::State::Approved)) {
+            paymentBankErrorMessage(code, "Не удалось сохранить подтверждение оплаты");
             return;
         }
         if (const int writeError = controller.writeBankPayment(bankTerminal.lastPriceKopecks())) {
@@ -211,12 +240,15 @@ void TerminalService::paymentBankHandler(BankTerminal::Result result, int code)
         paymentBankErrorMessage(code, "превышено время ожидания");
         break;
     case Result::InsufficientFunds:
+        finishSale(BankJournal::State::Declined);
         paymentBankErrorMessage(code, "Недостаточно средств");
         break;
     case Result::IncorrectPin:
+        finishSale(BankJournal::State::Declined);
         paymentBankErrorMessage(code, "неверный ПИН-код");
         break;
     case Result::OperationCanceled:
+        finishSale(BankJournal::State::Declined);
         emit showPaymentLoading(3);
         if (returnScreen == ReturnScreen::Waiting)
             QTimer::singleShot(timings.bankSuccessMs, this, &TerminalService::showWaiting);
@@ -278,6 +310,7 @@ void TerminalService::updateBankState(const WashController::Status &status)
     switch (bankPhase) {
     case BankPhase::AwaitClear:
         if (!status.bank) {
+            finishSale(BankJournal::State::Delivered);
             bankPhase = BankPhase::ShowResult;
             bankTimer.start();
             emit showPaymentLoading(1);

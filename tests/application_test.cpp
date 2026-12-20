@@ -5,7 +5,7 @@
 
 namespace
 {
-class Accounts final : public AccountRepository
+class Accounts final : public AccountRepository, public PaymentJournal
 {
   public:
     AccountStore preferredStore() const override { return preferred; }
@@ -14,18 +14,38 @@ class Accounts final : public AccountRepository
         registeredPhone = phone;
         return Registration::Created;
     }
-    std::optional<Account> authenticate(AccountStore, const QString &, const QString &) override
+    std::optional<Account> authenticate(AccountStore, const QString &phone, const QString &) override
     {
-        return Account{1, 0};
+        return Account{1, 0, phone};
     }
-    std::optional<qint64> credit(AccountStore store, qint64, int amount) override
+    bool begin(const Payment &p) override
     {
-        lastStore = store;
-        ++writes;
+        pending = p;
+        return writable;
+    }
+    QList<Payment> unfinished(const QString &) override { return {pending}; }
+    bool bind(const QString &, const QString &id, const QString &) override
+    {
+        pending.providerId = id;
+        return true;
+    }
+    bool close(const QString &, bool canceled) override
+    {
+        review = !canceled;
+        return true;
+    }
+    std::optional<qint64> settle(const Payment &p) override
+    {
         if (reject)
             return std::nullopt;
-        return amount;
+        ++writes;
+        recipient = p.account;
+        return p.rubles;
     }
+    bool writable = true;
+    bool review = false;
+    QString recipient;
+    Payment pending;
     QList<TopUp> history(AccountStore store, qint64) override
     {
         lastStore = store;
@@ -41,15 +61,21 @@ class Accounts final : public AccountRepository
 class Gateway final : public PaymentGateway
 {
   public:
-    void createPayment(quint64 token, int amount, const QString &) override
+    QString merchant() const override { return "shop"; }
+    void createPayment(quint64 token, const Payment &p) override
     {
         request = token;
-        rubles = amount;
+        rubles = p.rubles;
+        keys.append(p.key);
     }
-    void checkPaymentStatus(quint64 token, const QString &id) override
+    void checkPaymentStatus(quint64 token, const Payment &p) override
     {
-        emit statusReceived(token, id, Status::Succeeded);
+        request = token;
+        if (automatic)
+            emit statusReceived(token, p.providerId, Status::Succeeded);
     }
+    QStringList keys;
+    bool automatic = true;
     quint64 request = 0;
     int rubles = 0;
 };
@@ -82,7 +108,7 @@ class Controller final : public WashController
     quint16 deposit = 0;
 };
 
-class Bank final : public BankTerminal
+class Bank final : public BankTerminal, public BankJournal
 {
   public:
     bool isRunning() const override { return false; }
@@ -95,6 +121,14 @@ class Bank final : public BankTerminal
     bool isCloseSession() const override { return false; }
     quint16 lastPriceKopecks() const override { return price; }
     quint16 price = 0;
+    QString startSale(quint16) override { return "sale"; }
+    bool recordSale(const QString &, State state) override
+    {
+        last = state;
+        return true;
+    }
+    int unresolvedSales() override { return 0; }
+    State last = State::Review;
 };
 } // namespace
 
@@ -119,14 +153,11 @@ class ApplicationTest : public QObject
         AccountService accounts(storage);
         QVERIFY(accounts.login("local", "123456"));
         storage.preferred = AccountStore::Central;
-        QVERIFY(accounts.credit(accounts.sessionId(), 200));
-        QCOMPARE(storage.lastStore, AccountStore::Local);
-        storage.lastStore = AccountStore::Central;
         accounts.history();
         QCOMPARE(storage.lastStore, AccountStore::Local);
         accounts.logout();
         QVERIFY(accounts.login("central", "123456"));
-        QVERIFY(accounts.credit(accounts.sessionId(), 300));
+        accounts.history();
         QCOMPARE(storage.lastStore, AccountStore::Central);
     }
 
@@ -135,7 +166,7 @@ class ApplicationTest : public QObject
         Accounts storage;
         AccountService accounts(storage);
         Gateway gateway;
-        PaymentService payments(accounts, gateway);
+        PaymentService payments(accounts, gateway, storage);
         QSignalSpy finished(&payments, &PaymentService::finished);
         payments.start(200, {});
         QCOMPARE(gateway.request, 0);
@@ -149,12 +180,9 @@ class ApplicationTest : public QObject
         const auto active = gateway.request;
         payments.start(300, {});
         QCOMPARE(gateway.rubles, 200);
-        emit gateway.created(abandoned, "url", "old");
-        emit gateway.failed(abandoned, "late error");
+        emit gateway.failed(abandoned, "rejected", false);
         emit gateway.created(active, "url", "current");
         emit gateway.statusReceived(abandoned, "old", Gateway::Status::Succeeded);
-        emit gateway.statusReceived(active, "other", Gateway::Status::Succeeded);
-        emit gateway.statusReceived(active, "current", Gateway::Status::Pending);
         QCOMPARE(storage.writes, 0);
         // The real timer polls the fake gateway without network access.
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
@@ -169,17 +197,15 @@ class ApplicationTest : public QObject
         Accounts storage;
         AccountService accounts(storage);
         Gateway gateway;
-        PaymentService payments(accounts, gateway);
-        QSignalSpy failure(&payments, &PaymentService::failed);
-        QVERIFY(accounts.login("first", "123456"));
-        payments.start(100, {});
-        emit gateway.created(gateway.request, "url", "payment");
-        accounts.logout();
+        PaymentService payments(accounts, gateway, storage);
+        QSignalSpy finished(&payments, &PaymentService::finished);
         QVERIFY(accounts.login("second", "123456"));
-        emit gateway.statusReceived(gateway.request, "payment", Gateway::Status::Succeeded);
-        QCOMPARE(storage.writes, 0);
-        QCOMPARE(failure.size(), 1);
-        QCOMPARE(failure.first().at(1).toString(), QString("payment"));
+        storage.pending = {"key", "first", "shop", 100, "test", 0, "payment"};
+        payments.recover();
+        QCOMPARE(storage.writes, 1);
+        QCOMPARE(storage.recipient, QString("first"));
+        QCOMPARE(finished.size(), 0);
+        QCOMPARE(accounts.balance(), 0);
     }
 
     void canceledOrUncommittedPaymentDoesNotIncreaseBalance()
@@ -187,30 +213,67 @@ class ApplicationTest : public QObject
         Accounts storage;
         AccountService accounts(storage);
         Gateway gateway;
-        PaymentService payments(accounts, gateway);
-        QSignalSpy finished(&payments, &PaymentService::finished);
-        QSignalSpy failure(&payments, &PaymentService::failed);
+        gateway.automatic = false;
+        PaymentService payments(accounts, gateway, storage);
         QVERIFY(accounts.login("local", "123456"));
-        payments.start(100, {});
-        emit gateway.created(gateway.request, "url", "a");
+        storage.pending = {"key", "local", "shop", 100, "test", 0, "a"};
+        payments.recover();
         emit gateway.statusReceived(gateway.request, "a", Gateway::Status::Canceled);
         QCOMPARE(storage.writes, 0);
-        QCOMPARE(finished.size(), 1);
-        QVERIFY(!finished.first().first().toBool());
         storage.reject = true;
-        payments.start(150, {});
-        emit gateway.created(gateway.request, "url", "b");
+        storage.pending = {"key2", "local", "shop", 150, "test", 0, "b"};
+        payments.recover();
         emit gateway.statusReceived(gateway.request, "b", Gateway::Status::Succeeded);
-        QCOMPARE(finished.size(), 1);
-        QCOMPARE(failure.size(), 1);
         QCOMPARE(accounts.balance(), 0);
+        storage.reject = false;
+        QTRY_COMPARE(accounts.balance(), 150);
+        QCOMPARE(storage.writes, 1);
+    }
+
+    void retryKeepsOriginalKeyAndIgnoresLateReplies()
+    {
+        Accounts storage;
+        AccountService accounts(storage);
+        Gateway gateway;
+        PaymentService payments(accounts, gateway, storage);
+        QVERIFY(accounts.login("first", "123456"));
+        storage.writable = false;
+        payments.start(100, "test");
+        QCOMPARE(gateway.request, 0);
+        storage.writable = true;
+        payments.start(100, "test");
+        const auto first = gateway.request;
+        emit gateway.failed(first, "timeout", true);
+        QTRY_COMPARE(gateway.keys.size(), 2);
+        QCOMPARE(gateway.keys.first(), gateway.keys.last());
+        emit gateway.created(first, "url", "old");
+        QVERIFY(storage.pending.providerId.isEmpty());
+        emit gateway.created(gateway.request, "url", "new");
+        QCOMPARE(storage.pending.providerId, QString("new"));
+        payments.stop();
+        QSignalSpy restored(&payments, &PaymentService::confirmationReady);
+        payments.start(100, "test");
+        QCOMPARE(restored.size(), 1);
+        QCOMPARE(gateway.keys.size(), 2);
+    }
+
+    void staleCreationNeedsReview()
+    {
+        Accounts storage;
+        AccountService accounts(storage);
+        Gateway gateway;
+        PaymentService payments(accounts, gateway, storage);
+        storage.pending = {"old", "local", "shop", 100, "test", 1, {}};
+        payments.recover();
+        QVERIFY(storage.review);
+        QCOMPARE(gateway.request, 0);
     }
 
     void bankRequiresControllerAcknowledgement()
     {
         Controller controller;
         Bank bank;
-        TerminalService terminal(controller, bank);
+        TerminalService terminal(controller, bank, bank);
         QSignalSpy progress(&terminal, &TerminalService::showPaymentLoading);
         terminal.start({});
         terminal.payByTerminal(200, 2);
@@ -219,6 +282,7 @@ class ApplicationTest : public QObject
         controller.error = Errors::MCTimeout;
         emit bank.finished(BankTerminal::Result::Success, 0);
         QCOMPARE(controller.deposit, 20000);
+        QCOMPARE(bank.last, BankJournal::State::Approved);
         QTRY_VERIFY(controller.reads >= 2);
         QCOMPARE(progress.size(), 1);
         controller.error = Errors::No;
@@ -229,6 +293,7 @@ class ApplicationTest : public QObject
         controller.status.bank = false;
         QTRY_VERIFY(progress.size() >= 2);
         QCOMPARE(progress[1].first().toInt(), 1);
+        QCOMPARE(bank.last, BankJournal::State::Delivered);
     }
 };
 

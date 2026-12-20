@@ -16,6 +16,12 @@ PaymentModel::PaymentModel(PaymentService &service) : payments(service)
         case Failure::Provider:
             emit failed(detail.isEmpty() ? tr("Ошибка платёжной системы.") : detail);
             break;
+        case Failure::Storage:
+            emit failed(tr("Не удалось сохранить платёж. Запрос не отправлен."));
+            break;
+        case Failure::Retrying:
+            emit failed(tr("Проверка платежа %1 продолжится в фоне. Не повторяйте оплату.").arg(detail));
+            break;
         case Failure::Credit:
             emit failed(
                 tr("Платёж %1 подтверждён, но баланс не обновлён. Обратитесь к оператору.").arg(detail));

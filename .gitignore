@@ -19,6 +19,9 @@ qrc_*.cpp
 
 # Local databases and logs
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
 *.sqlite3
 *.db
 log/

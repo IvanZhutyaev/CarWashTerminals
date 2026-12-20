@@ -1,112 +1,107 @@
 #include "yookassa.h"
-#include <QNetworkRequest>
-#include <QUrl>
+
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonArray>
-#include <QDebug>
-#include <QByteArray>
-
 #include <QNetworkReply>
-#include <QUuid>
+#include <QRegularExpression>
 
-YooKassa::YooKassa(const QString &shopId, const QString &secretKey) : m_shopId(shopId), m_secretKey(secretKey)
+namespace
+{
+bool validId(const QString &id)
+{
+    static const QRegularExpression allowed(R"(^[A-Za-z0-9_-]{1,128}\z)");
+    return allowed.match(id).hasMatch();
+}
+
+QString value(int rubles)
+{
+    return QString::number(rubles) + ".00";
+}
+} // namespace
+
+YooKassa::YooKassa(const QString &shop, const QString &secret, QNetworkAccessManager &manager)
+    : shopId(shop), secretKey(secret), network(manager)
 {
 }
 
-void YooKassa::createPayment(quint64 token, int amount, const QString &description)
+QString YooKassa::merchant() const
 {
-    if (m_shopId.isEmpty() || m_secretKey.isEmpty()) {
-        emit failed(token, "Не настроены идентификатор магазина и секретный ключ ЮKassa");
-        return;
-    }
-    if (amount <= 0) {
-        emit failed(token, "Сумма платежа должна быть больше нуля");
-        return;
-    }
-    QNetworkRequest request(QUrl("https://api.yookassa.ru/v3/payments"));
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setRawHeader("Authorization", generateAuthHeader());
-    request.setRawHeader("Idempotence-Key", generateIdempotenceKey().toUtf8());
-
-    QJsonObject payment;
-    payment["amount"] = QJsonObject{{"value", QString::number(amount) + ".00"}, {"currency", "RUB"}};
-    payment["description"] = description;
-    payment["confirmation"] = QJsonObject{{"type", "qr"}, {"return_url", "carwash://payment_result"}};
-    payment["capture"] = true;
-
-    QJsonDocument doc(payment);
-    QNetworkReply *reply = network.post(request, doc.toJson());
-    connect(reply, &QNetworkReply::finished, this,
-            [this, reply, token]() { handlePaymentCreationResponse(token, reply); });
+    return secretKey.isEmpty() ? QString() : shopId;
 }
 
-void YooKassa::checkPaymentStatus(quint64 token, const QString &paymentId)
+QNetworkRequest YooKassa::request(const QString &path) const
 {
-    QNetworkRequest request(QUrl(QString("https://api.yookassa.ru/v3/payments/%1").arg(paymentId)));
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setRawHeader("Authorization", generateAuthHeader());
-
-    QNetworkReply *reply = network.get(request);
-    connect(reply, &QNetworkReply::finished, this,
-            [this, reply, token]() { handleStatusCheckResponse(token, reply); });
+    QNetworkRequest req(QUrl("https://api.yookassa.ru/v3/payments" + path));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    req.setRawHeader("Authorization", "Basic " + (shopId + ":" + secretKey).toUtf8().toBase64());
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    req.setTransferTimeout(15000);
+    return req;
 }
 
-void YooKassa::handlePaymentCreationResponse(quint64 token, QNetworkReply *reply)
+void YooKassa::createPayment(quint64 token, const Payment &p)
 {
-    reply->deleteLater();
-    if (reply->error() != QNetworkReply::NoError) {
-        emit failed(token, reply->errorString());
+    auto req = request({});
+    req.setRawHeader("Idempotence-Key", p.key.toUtf8());
+    const QJsonObject payment{
+        {"amount", QJsonObject{{"value", value(p.rubles)}, {"currency", "RUB"}}},
+        {"description", p.description},
+        {"metadata", QJsonObject{{"operation_key", p.key}}},
+        {"confirmation", QJsonObject{{"type", "qr"}, {"return_url", "carwash://payment_result"}}},
+        {"capture", true}};
+    watch(network.post(req, QJsonDocument(payment).toJson(QJsonDocument::Compact)), token, p);
+}
+
+void YooKassa::checkPaymentStatus(quint64 token, const Payment &p)
+{
+    if (!validId(p.providerId)) {
+        emit failed(token, tr("Некорректный идентификатор платежа."), false);
         return;
     }
+    watch(network.get(request("/" + p.providerId)), token, p);
+}
 
-    QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    QJsonObject response = doc.object();
-
-    if (response.contains("id") && response.contains("confirmation")) {
-        QString paymentId = response["id"].toString();
-        QString confirmationUrl = response["confirmation"].toObject()["confirmation_url"].toString();
-        if (confirmationUrl.isEmpty())
-            confirmationUrl = response["confirmation"].toObject()["confirmation_data"].toString();
-        if (paymentId.isEmpty() || confirmationUrl.isEmpty()) {
-            emit failed(token, "Invalid payment confirmation");
+void YooKassa::watch(QNetworkReply *reply, quint64 token, const Payment &p)
+{
+    // Also bound total duration if the peer keeps sending small partial responses.
+    QTimer::singleShot(20000, reply, [reply] {
+        if (reply->isRunning())
+            reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, token, p] {
+        reply->deleteLater();
+        const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError || http < 200 || http >= 300) {
+            const bool retry =
+                http == 0 || http == 408 || http == 429 || http >= 500 || (http >= 200 && http < 300);
+            emit failed(token, tr("Ошибка связи с ЮKassa. Код HTTP %1.").arg(http), retry);
             return;
         }
-        emit created(token, confirmationUrl, paymentId);
-    } else {
-        emit failed(token, "Invalid response format");
-    }
-}
-
-void YooKassa::handleStatusCheckResponse(quint64 token, QNetworkReply *reply)
-{
-    reply->deleteLater();
-    if (reply->error() != QNetworkReply::NoError) {
-        emit failed(token, reply->errorString());
-        return;
-    }
-
-    QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    QJsonObject response = doc.object();
-
-    if (!response["status"].toString().isEmpty() && !response["id"].toString().isEmpty()) {
-        const auto status = response["status"].toString();
-        const auto result = status == "succeeded"  ? Status::Succeeded
-                            : status == "canceled" ? Status::Canceled
-                                                   : Status::Pending;
-        emit statusReceived(token, response["id"].toString(), result);
-    } else {
-        emit failed(token, "Invalid response format");
-    }
-}
-
-QByteArray YooKassa::generateAuthHeader() const
-{
-    QString auth = m_shopId + ":" + m_secretKey;
-    return "Basic " + auth.toUtf8().toBase64();
-}
-
-QString YooKassa::generateIdempotenceKey() const
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto json = QJsonDocument::fromJson(reply->readAll()).object();
+        const auto id = json.value("id").toString();
+        const auto amount = json.value("amount").toObject();
+        const auto status = json.value("status").toString();
+        if (!validId(id) || (!p.providerId.isEmpty() && p.providerId != id) ||
+            amount.value("currency") != "RUB" || amount.value("value") != value(p.rubles) ||
+            json.value("metadata").toObject().value("operation_key") != p.key) {
+            emit failed(token, tr("Данные платежа не совпадают. Требуется сверка."), false);
+            return;
+        }
+        if (p.providerId.isEmpty()) {
+            const auto confirmation = json.value("confirmation").toObject();
+            auto url = confirmation.value("confirmation_url").toString();
+            if (url.isEmpty())
+                url = confirmation.value("confirmation_data").toString();
+            emit created(token, url, id);
+            return;
+        }
+        if (status == "succeeded" && json.value("paid").toBool())
+            emit statusReceived(token, id, Status::Succeeded);
+        else if (status == "canceled")
+            emit statusReceived(token, id, Status::Canceled);
+        else if (status == "pending" || status == "waiting_for_capture")
+            emit statusReceived(token, id, Status::Pending);
+        else
+            emit failed(token, tr("Не удалось подтвердить статус платежа."), false);
+    });
 }

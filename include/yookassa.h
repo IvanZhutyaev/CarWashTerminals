@@ -6,16 +6,15 @@
 class YooKassa final : public PaymentGateway
 {
   public:
-    YooKassa(const QString &shopId, const QString &secretKey);
-    void createPayment(quint64 request, int rubles, const QString &description) override;
-    void checkPaymentStatus(quint64 request, const QString &id) override;
+    YooKassa(const QString &shopId, const QString &secretKey, QNetworkAccessManager &network);
+    QString merchant() const override;
+    void createPayment(quint64 token, const Payment &payment) override;
+    void checkPaymentStatus(quint64 token, const Payment &payment) override;
 
   private:
-    void handlePaymentCreationResponse(quint64 request, QNetworkReply *reply);
-    void handleStatusCheckResponse(quint64 request, QNetworkReply *reply);
-    QByteArray generateAuthHeader() const;
-    QString generateIdempotenceKey() const;
-    const QString m_shopId;
-    const QString m_secretKey;
-    QNetworkAccessManager network;
+    void watch(QNetworkReply *reply, quint64 token, const Payment &payment);
+    QNetworkRequest request(const QString &path) const;
+    const QString shopId;
+    const QString secretKey;
+    QNetworkAccessManager &network;
 };

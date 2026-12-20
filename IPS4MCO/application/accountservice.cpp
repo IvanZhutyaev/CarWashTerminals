@@ -21,7 +21,6 @@ bool AccountService::login(const QString &phone, const QString &pin)
         return false;
     current = account;
     store = source;
-    ++revision;
     emit sessionChanged();
     emit balanceChanged();
     return true;
@@ -32,21 +31,16 @@ void AccountService::logout()
     if (!current)
         return;
     current.reset();
-    ++revision;
     emit sessionChanged();
     emit balanceChanged();
 }
 
-bool AccountService::credit(quint64 sessionId, int amount)
+void AccountService::balanceUpdated(const QString &key, qint64 balance)
 {
-    if (!current || revision != sessionId || amount <= 0)
-        return false;
-    const auto balance = repository.credit(store, current->id, amount);
-    if (!balance)
-        return false;
-    current->balance = *balance;
-    emit balanceChanged();
-    return true;
+    if (current && !key.isEmpty() && current->key == key) {
+        current->balance = balance;
+        emit balanceChanged();
+    }
 }
 
 QList<TopUp> AccountService::history() const

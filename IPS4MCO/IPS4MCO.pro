@@ -21,7 +21,9 @@ SOURCES += main.cpp \
     presentation/terminalmodel.cpp \
     db_manager/sqlaccountrepository.cpp \
     controller/modbuscontroller.cpp \
-    db_manager/database_manager.cpp \
+    db_manager/sqlpaymentjournal.cpp \
+    db_manager/sqlsync.cpp \
+    db_manager/syncworker.cpp \
     engine/configmanager.cpp \
     engine/logmanager.cpp \
     interfacecfg/colorconfig.cpp \
@@ -47,11 +49,13 @@ HEADERS += application/accountservice.h \
     presentation/paymentmodel.h \
     presentation/terminalmodel.h \
     db_manager/sqlaccountrepository.h \
+    application/bankjournal.h \
     application/hardware.h \
     controller/modbusconfig.h \
     controller/modbuscontroller.h \
     db_manager/sqlconnection.h \
-    db_manager/database_manager.h \
+    db_manager/sqlledger.h \
+    db_manager/syncworker.h \
     engine/configmanager.h \
     engine/logmanager.h \
     errors.h \

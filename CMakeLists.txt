@@ -45,7 +45,9 @@ target_link_libraries(terminal_presentation PUBLIC terminal_core)
 add_library(terminal_adapters STATIC
     IPS4MCO/db_manager/sqlaccountrepository.cpp
     IPS4MCO/controller/modbuscontroller.cpp
-    IPS4MCO/db_manager/database_manager.cpp
+    IPS4MCO/db_manager/sqlpaymentjournal.cpp
+    IPS4MCO/db_manager/sqlsync.cpp
+    IPS4MCO/db_manager/syncworker.cpp
     IPS4MCO/engine/configmanager.cpp
     IPS4MCO/engine/logmanager.cpp
     IPS4MCO/interfacecfg/colorconfig.cpp
