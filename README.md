@@ -5,10 +5,10 @@ The interface displays the wash session, balance and time, and provides
 registration, login and payment screens. The controller communicates with
 a PLC over Modbus RTU.
 
-**Development status** — The UI can be tested without hardware. The application
-expects a real controller for normal operation. Offline synchronization,
-payment reconciliation and recovery after a network failure are still in
-development. Use test credentials only.
+**Development status** — The UI, payment recovery and database synchronization
+can be tested without physical hardware. Normal operation requires a PLC.
+Use test credentials. Real acquiring hardware and live provider transactions
+need separate acceptance testing.
 
 ## Architecture
 
@@ -20,7 +20,7 @@ they consume. The same services run in tests with in-memory implementations.
 flowchart TD
     UI[QML screens] --> VM[terminal_presentation]
     VM --> Core[terminal_core]
-    Core --> Ports[AccountRepository, PaymentGateway, WashController, BankTerminal]
+    Core --> Ports[AccountRepository, PaymentJournal, BankJournal, PaymentGateway, WashController, BankTerminal]
     SQL[SQLite and PostgreSQL] -. implement via SqlAccountRepository .-> Ports
     Devices[ModbusController and PilotNT] -. implement .-> Ports
     Network[YooKassa] -. implements .-> Ports
@@ -33,18 +33,56 @@ flowchart TD
 | `terminal_adapters` | Implements SQL, HTTP, serial and process operations. Also loads configuration and logs events. |
 | `IPS4MCO` | Wires dependencies, loads QML and registers the QR image provider. |
 
-### Payment lifecycle
+### Payment recovery
 
-Sign in before starting an account top-up. The account session stays with
-the store used at login, even if network availability changes. A payment
-captures the session and amount. The service polls the gateway, accepts only
-the matching request and payment ID, then consumes the attempt before updating
-the balance. SQL commits the balance and history entry in one transaction.
+Sign in before starting an account top-up. SQLite stores the account UUID,
+merchant, amount, description and idempotence key before the first POST.
+Closing a screen detaches its view. Processing continues for the original
+account, including after logout. The next launch recovers unfinished payments
+for the configured shop.
 
-Duplicate protection is in memory. Leaving the payment screen stops local
-polling. The provider may still process the payment. After a restart or a
-failed credit, an operator needs to reconcile the payment. Automatic offline
-synchronization and durable payment reconciliation remain open work.
+| Durable state | Action after restart |
+| --- | --- |
+| `creating` | Retry the same POST with the original key for up to 23 hours. Older attempts and invalid clock readings require review. |
+| `pending` | Query the existing provider ID. Reopening the same checkout can reuse its confirmation link. |
+| `credited` | The ledger, balance, history and payment state committed together. No further credit is due. |
+| `canceled` | No credit is due. |
+| `review` | An operator must check the provider record before any further action. |
+
+The gateway checks the payment ID, operation metadata, RUB amount and paid
+status. Requests have a 15-second inactivity timeout and a 20-second overall
+deadline. Transient errors, HTTP 408, 429 and server errors use exponential
+backoff capped at 60 seconds. A rejected or inconsistent response is set aside
+for review. A failed local credit remains recoverable.
+
+PilotNT and the PLC have no shared idempotence key. The terminal records
+`started` before invoking PilotNT and `approved` before writing the PLC
+register. A cleared register confirms delivery. After an interruption,
+the operator must reconcile an ambiguous sale against the bank and PLC.
+The application never replays these commands automatically.
+
+### SQLite and PostgreSQL
+
+SQLite is the local payment journal. With `DB_NAME` configured, the application
+also starts a synchronization worker with its own connections. It runs on
+startup and 30 seconds after each successful run. Failures back off from
+5 seconds to 5 minutes. Login and registration can fall back to local storage
+when the server is unreachable. An online credential rejection fails the login.
+
+Each account has a UUID independent of either database's numeric IDs.
+The worker sends new registrations and unsent ledger entries, then imports
+new central entries in sequence order. A PostgreSQL row lock serializes changes
+per account. Unique operation keys and merchant/payment pairs protect the balance
+if the server commits before the local acknowledgement. SQLite commits the
+imported history and cursor together. A local credit that arrives mid-sync
+takes precedence over an older server balance snapshot.
+
+The schema upgrade adds tables alongside existing `users` and `top_ups`.
+Historical rows have no provider IDs and are never replayed automatically.
+A legacy local account first opened offline stays local pending reconciliation.
+Different UUIDs with the same phone number require operator review.
+See [recovery and deployment notes](docs/recovery.md) for diagnostic queries,
+migration boundaries and operational limits.
 
 ## Build and test on Linux
 
@@ -82,7 +120,15 @@ The C++ tests use temporary SQLite databases to verify connection cleanup and
 transaction rollback. They also cover color scheme parsing, configuration,
 payment limits and shutdown. On Unix they run a fake PilotNT process. On Linux
 they exercise Modbus through a pseudo-terminal. The Qt SQLite driver is required.
-No database server, payment key, display or physical serial port is needed.
+The recovery suite injects gateway replies without using live keys.
+The PostgreSQL suite is opt-in locally. CI runs it for Debug and Release.
+On Ubuntu, run all suites in an isolated cluster with the Qt PostgreSQL driver
+installed.
+
+```sh
+sudo apt-get install -y postgresql libpq5
+CARWASH_TEST_PG=1 pg_virtualenv ctest --preset debug
+```
 
 ### Run just the service tests
 
@@ -140,7 +186,7 @@ make -j2
 | `IPS4MCO/presentation/` | Terminal, account and payment view models |
 | `IPS4MCO/engine/` | Configuration and logging |
 | `IPS4MCO/controller/`, `IPS4MCO/pilotnt/` | Modbus and bank terminal adapters |
-| `IPS4MCO/db_manager/` | SQLite and PostgreSQL account repository, SQL connection lifetime |
+| `IPS4MCO/db_manager/` | Account storage, payment journals, replication and SQL connection lifetime |
 | `IPS4MCO/qml/`, `IPS4MCO/qml.qrc` | Screens, controls and resource manifest |
 | `config_manager/`, `IPS4MCO/interfacecfg/` | Color scheme parser and Qt properties |
 | `include/`, `src/` | QR image provider and YooKassa integration |

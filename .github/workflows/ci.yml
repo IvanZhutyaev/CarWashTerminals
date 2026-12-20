@@ -15,12 +15,12 @@ jobs:
       matrix:
         preset: [debug, release]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build build-essential libqrencode-dev libgl1-mesa-dev
+          sudo apt-get install -y cmake ninja-build build-essential libqrencode-dev libgl1-mesa-dev postgresql libpq5
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -36,4 +36,6 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }} --parallel 2
 
       - name: Test
-        run: ctest --preset ${{ matrix.preset }}
+        env:
+          CARWASH_TEST_PG: "1"
+        run: pg_virtualenv ctest --preset ${{ matrix.preset }}
