@@ -2,7 +2,7 @@
 #define DATABASE_MANAGER_H
 
 #include <QObject>
-#include <QSqlDatabase>
+#include "sqlconnection.h"
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QDateTime>
@@ -16,7 +16,7 @@ class DatabaseManager : public QObject
 
 public:
     explicit DatabaseManager(QObject *parent = nullptr);
-    ~DatabaseManager();
+    ~DatabaseManager() override = default;
 
     bool connectToDatabase();
     bool isConnected() const;
@@ -40,7 +40,7 @@ private slots:
     void processSyncQueue();
 
 private:
-    QSqlDatabase m_db;
+    SqlConnection m_connection;
     bool m_isConnected;
     QQueue<QVariantMap> m_offlineQueue;
     QMutex m_queueMutex;

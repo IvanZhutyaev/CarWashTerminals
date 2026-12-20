@@ -42,27 +42,20 @@ DatabaseManager::DatabaseManager(QObject *parent)
     connect(&m_syncTimer, &QTimer::timeout, this, &DatabaseManager::checkConnection);
 }
 
-DatabaseManager::~DatabaseManager()
-{
-    if (m_db.isOpen()) {
-        m_db.close();
-    }
-}
-
 bool DatabaseManager::connectToDatabase()
 {
 
     auto env = loadEnvFile("../../.env");
 
-    m_db = QSqlDatabase::addDatabase("QMYSQL");
-    m_db.setHostName(env["DB_HOST"]);
-    m_db.setDatabaseName(env["DB_NAME"]);
-    m_db.setUserName(env["DB_USER"]);
-    m_db.setPassword(env["DB_PASSWORD"]);
-    m_db.setPort(env["DB_PORT"].toInt());
+    m_connection.configure("QMYSQL");
+    m_connection.db.setHostName(env["DB_HOST"]);
+    m_connection.db.setDatabaseName(env["DB_NAME"]);
+    m_connection.db.setUserName(env["DB_USER"]);
+    m_connection.db.setPassword(env["DB_PASSWORD"]);
+    m_connection.db.setPort(env["DB_PORT"].toInt());
 
-    if (!m_db.open()) {
-        qDebug() << "Ошибка подключения к БД:" << m_db.lastError().text();
+    if (!m_connection.db.open()) {
+        qDebug() << "Ошибка подключения к БД:" << m_connection.db.lastError().text();
         m_isConnected = false;
         emit connectionStatusChanged(false);
         return false;
@@ -102,7 +95,7 @@ bool DatabaseManager::addReplenishment(const QString &cardNumber, double amount,
         return true;
     }
 
-    QSqlQuery query;
+    QSqlQuery query(m_connection.db);
     query.prepare("INSERT INTO replenishments (card_number, amount, terminal_id, timestamp) "
                  "VALUES (:card_number, :amount, :terminal_id, :timestamp)");
     
@@ -127,7 +120,7 @@ QList<QVariantMap> DatabaseManager::getReplenishmentHistory(const QString &cardN
         return history;
     }
 
-    QSqlQuery query;
+    QSqlQuery query(m_connection.db);
     query.prepare("SELECT * FROM replenishments WHERE card_number = :card_number "
                  "ORDER BY timestamp DESC");
     query.bindValue(":card_number", cardNumber);
@@ -202,14 +195,14 @@ void DatabaseManager::processSyncQueue() {
 
 void DatabaseManager::checkConnection()
 {
-    if (!m_db.isOpen()) {
+    if (!m_connection.db.isOpen()) {
         m_isConnected = false;
         emit connectionStatusChanged(false);
         return;
     }
 
-    QSqlQuery query("SELECT 1");
-    if (!query.exec()) {
+    QSqlQuery query(m_connection.db);
+    if (!query.exec("SELECT 1")) {
         m_isConnected = false;
         emit connectionStatusChanged(false);
         return;
@@ -224,7 +217,7 @@ void DatabaseManager::checkConnection()
 
 bool DatabaseManager::createTables()
 {
-    QSqlQuery query;
+    QSqlQuery query(m_connection.db);
     
     // Таблица для истории пополнений
     if (!query.exec("CREATE TABLE IF NOT EXISTS replenishments ("

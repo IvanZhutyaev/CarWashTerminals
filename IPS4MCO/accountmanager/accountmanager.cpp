@@ -4,6 +4,7 @@
 #include <QPasswordDigestor>
 #include <QProcessEnvironment>
 #include <QDir>
+#include <QScopeGuard>
 #include <QFile>
 #include <QTextStream>
 #include <QUuid>
@@ -45,27 +46,61 @@ QString environmentValue(const QMap<QString, QString> &env, const char *name,
         return processValue;
     return env.value(QString::fromLatin1(name), defaultValue);
 }
+
+// Publish the new balance to QML only after both writes have committed.
+std::optional<qint64> applyTopUp(QSqlDatabase &database, qint64 userId, int amount)
+{
+    if (!database.transaction())
+        return std::nullopt;
+    auto rollback = qScopeGuard([&database] { database.rollback(); });
+    QSqlQuery query(database);
+    query.prepare("UPDATE users SET balance = balance + :amount WHERE id = :id");
+    query.bindValue(":amount", amount);
+    query.bindValue(":id", userId);
+    if (!query.exec() || query.numRowsAffected() != 1)
+        return std::nullopt;
+
+    query.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:id, :amount)");
+    query.bindValue(":id", userId);
+    query.bindValue(":amount", amount);
+    if (!query.exec())
+        return std::nullopt;
+
+    query.prepare("SELECT balance FROM users WHERE id = :id");
+    query.bindValue(":id", userId);
+    if (!query.exec() || !query.next())
+        return std::nullopt;
+    bool ok = false;
+    const auto balance = query.value(0).toLongLong(&ok);
+    query.finish();
+    if (!ok || !database.commit())
+        return std::nullopt;
+    rollback.dismiss();
+    return balance;
+}
 }
 
 AccountManager::AccountManager(const QString &appDir, QObject *parent) : QObject(parent) {
     const QMap<QString, QString> env = readEnvironmentFile(appDir);
 
-    // Central Database (PostgreSQL)
-    m_centralDb = QSqlDatabase::addDatabase("QPSQL", "central_db");
-    m_centralDb.setHostName(environmentValue(env, "DB_HOST", "127.0.0.1"));
-    m_centralDb.setPort(environmentValue(env, "DB_PORT", "5432").toInt());
-    m_centralDb.setDatabaseName(environmentValue(env, "DB_NAME"));
-    m_centralDb.setUserName(environmentValue(env, "DB_USER"));
-    m_centralDb.setPassword(environmentValue(env, "DB_PASSWORD"));
+    const auto databaseName = environmentValue(env, "DB_NAME");
+    if (!databaseName.isEmpty()) {
+        m_central.configure("QPSQL");
+        m_central.db.setDatabaseName(databaseName);
+        m_central.db.setHostName(environmentValue(env, "DB_HOST", "127.0.0.1"));
+        m_central.db.setPort(environmentValue(env, "DB_PORT", "5432").toInt());
+        m_central.db.setUserName(environmentValue(env, "DB_USER"));
+        m_central.db.setPassword(environmentValue(env, "DB_PASSWORD"));
+    }
 
     // Local Database (SQLite)
-    m_localDb = QSqlDatabase::addDatabase("QSQLITE", "local_db");
-    m_localDb.setDatabaseName(appDir.isEmpty()
+    m_local.configure("QSQLITE");
+    m_local.db.setDatabaseName(appDir.isEmpty()
                                   ? "local_users.sqlite"
                                   : appDir + "local_users.sqlite");
 
     // An unconfigured terminal uses SQLite even if a network is available.
-    if (!m_centralDb.databaseName().isEmpty()) {
+    if (!m_central.db.databaseName().isEmpty()) {
         QNetworkInformation::loadDefaultBackend();
         if (auto *network = QNetworkInformation::instance()) {
             connect(network, &QNetworkInformation::reachabilityChanged,
@@ -80,19 +115,14 @@ AccountManager::AccountManager(const QString &appDir, QObject *parent) : QObject
     createTables(); // Create tables in both databases if they don't exist
 }
 
-AccountManager::~AccountManager() {
-    closeCentralDatabase();
-    closeLocalDatabase();
+void AccountManager::setCurrentUser(std::optional<qint64> userId) {
+    const bool wasLoggedIn = isLoggedIn();
+    m_currentUserId = userId;
+    if (wasLoggedIn != isLoggedIn())
+        emit loggedInChanged();
 }
 
-void AccountManager::setLoggedIn(bool loggedIn) {
-    if (m_isLoggedIn == loggedIn)
-        return;
-    m_isLoggedIn = loggedIn;
-    emit loggedInChanged();
-}
-
-void AccountManager::setCurrentBalance(const QString &balance) {
+void AccountManager::setCurrentBalance(qint64 balance) {
     if (m_currentBalance == balance)
         return;
     m_currentBalance = balance;
@@ -128,11 +158,11 @@ void AccountManager::setIsOnline(bool online) {
 }
 
 bool AccountManager::openCentralDatabase() {
-    if (m_centralDb.databaseName().isEmpty())
+    if (m_central.db.databaseName().isEmpty())
         return false;
-    if (!m_centralDb.isOpen()) {
-        if (!m_centralDb.open()) {
-            qWarning() << "Error opening central database:" << m_centralDb.lastError().text();
+    if (!m_central.db.isOpen()) {
+        if (!m_central.db.open()) {
+            qWarning() << "Error opening central database:" << m_central.db.lastError().text();
             return false;
         }
         qDebug() << "Central database opened successfully.";
@@ -141,16 +171,16 @@ bool AccountManager::openCentralDatabase() {
 }
 
 void AccountManager::closeCentralDatabase() {
-    if (m_centralDb.isOpen()) {
-        m_centralDb.close();
+    if (m_central.db.isOpen()) {
+        m_central.db.close();
         qDebug() << "Central database closed.";
     }
 }
 
 bool AccountManager::openLocalDatabase() {
-    if (!m_localDb.isOpen()) {
-        if (!m_localDb.open()) {
-            qWarning() << "Error opening local database:" << m_localDb.lastError().text();
+    if (!m_local.db.isOpen()) {
+        if (!m_local.db.open()) {
+            qWarning() << "Error opening local database:" << m_local.db.lastError().text();
             return false;
         }
         qDebug() << "Local database opened successfully.";
@@ -159,8 +189,8 @@ bool AccountManager::openLocalDatabase() {
 }
 
 void AccountManager::closeLocalDatabase() {
-    if (m_localDb.isOpen()) {
-        m_localDb.close();
+    if (m_local.db.isOpen()) {
+        m_local.db.close();
         qDebug() << "Local database closed.";
     }
 }
@@ -168,7 +198,7 @@ void AccountManager::closeLocalDatabase() {
 void AccountManager::createTables() {
     // Create users table in central database if it doesn't exist
     if (openCentralDatabase()) {
-        QSqlQuery query(m_centralDb);
+        QSqlQuery query(m_central.db);
         if (!query.exec("CREATE TABLE IF NOT EXISTS users (" // Use IF NOT EXISTS for idempotence
                         "id SERIAL PRIMARY KEY, "
                         "phone_number VARCHAR(20) UNIQUE NOT NULL, "
@@ -182,7 +212,7 @@ void AccountManager::createTables() {
 
     // Create users table in local database if it doesn't exist
     if (openLocalDatabase()) {
-        QSqlQuery query(m_localDb);
+        QSqlQuery query(m_local.db);
         if (!query.exec("CREATE TABLE IF NOT EXISTS users (" // Use IF NOT EXISTS for idempotence
                         "id INTEGER PRIMARY KEY AUTOINCREMENT, "
                         "phone_number TEXT UNIQUE NOT NULL, "
@@ -196,7 +226,7 @@ void AccountManager::createTables() {
 
     // Create top-up history table in central database if it doesn't exist
     if (openCentralDatabase()) {
-        QSqlQuery query(m_centralDb);
+        QSqlQuery query(m_central.db);
         if (!query.exec("CREATE TABLE IF NOT EXISTS top_ups (" // Use IF NOT EXISTS for idempotence
                         "id SERIAL PRIMARY KEY, "
                         "user_id INTEGER REFERENCES users(id), "
@@ -210,7 +240,7 @@ void AccountManager::createTables() {
 
     // Create top-up history table in local database if it doesn't exist
     if (openLocalDatabase()) {
-        QSqlQuery query(m_localDb);
+        QSqlQuery query(m_local.db);
         if (!query.exec("CREATE TABLE IF NOT EXISTS top_ups (" // Use IF NOT EXISTS for idempotence
                         "id INTEGER PRIMARY KEY AUTOINCREMENT, "
                         "user_id INTEGER, " // No foreign key constraint for simplicity in local cache
@@ -271,7 +301,7 @@ void AccountManager::registerUser(const QString &phoneNumber, const QString &pas
             emit registrationStatus(false, m_registrationMessage);
             return;
         }
-        QSqlQuery localQuery(m_localDb);
+        QSqlQuery localQuery(m_local.db);
         localQuery.prepare("INSERT INTO users (phone_number, password_hash) VALUES (:phone, :password)");
         localQuery.bindValue(":phone", normalizedPhone);
         localQuery.bindValue(":password", hashPassword(password));
@@ -309,7 +339,7 @@ void AccountManager::registerUser(const QString &phoneNumber, const QString &pas
 
     const QString hashedPassword = hashPassword(password);
 
-    QSqlQuery query(m_centralDb);
+    QSqlQuery query(m_central.db);
     query.prepare("INSERT INTO users (phone_number, password_hash) VALUES (:phone, :password) RETURNING id");
     query.bindValue(":phone", normalizedPhone);
     query.bindValue(":password", hashedPassword);
@@ -326,7 +356,7 @@ void AccountManager::registerUser(const QString &phoneNumber, const QString &pas
         if (query.next())
             centralUserId = query.value(0).toInt();
         if (openLocalDatabase() && centralUserId > 0) {
-            QSqlQuery localQuery(m_localDb);
+            QSqlQuery localQuery(m_local.db);
             localQuery.prepare("INSERT OR IGNORE INTO users (id, phone_number, password_hash, balance) "
                                "VALUES (:id, :phone, :password, 0)");
             localQuery.bindValue(":id", centralUserId);
@@ -362,16 +392,15 @@ void AccountManager::handleDatabaseError(const QSqlQuery &query)
 }
 
 void AccountManager::logoutUser() {
-    setLoggedIn(false);
-    setCurrentBalance("0");
-    m_currentUserId = "";
+    setCurrentUser(std::nullopt);
+    setCurrentBalance(0);
     setLoginMessage("Вы вышли из личного кабинета.");
     emit hidePersonalAccount(); // Signal to hide personal account view
 }
 
 void AccountManager::checkNetworkStatus() {
     const QNetworkInformation *information = QNetworkInformation::instance();
-    setIsOnline(!m_centralDb.databaseName().isEmpty() && information &&
+    setIsOnline(!m_central.db.databaseName().isEmpty() && information &&
                 information->reachability() ==
                 QNetworkInformation::Reachability::Online);
 }
@@ -380,21 +409,21 @@ void AccountManager::syncData() {
     // Пример синхронизации: переносим все локальные пополнения в центральную БД при восстановлении связи
     if (!m_isOnline) return;
     if (!openCentralDatabase() || !openLocalDatabase()) return;
-    QSqlQuery localQuery(m_localDb);
+    QSqlQuery localQuery(m_local.db);
     localQuery.prepare("SELECT user_id, amount, timestamp FROM top_ups");
     if (localQuery.exec()) {
         while (localQuery.next()) {
-            int userId = localQuery.value(0).toInt();
+            const qint64 userId = localQuery.value(0).toLongLong();
             int amount = localQuery.value(1).toInt();
             QDateTime timestamp = localQuery.value(2).toDateTime();
             // Добавляем в центральную БД, если такой записи нет
-            QSqlQuery checkQuery(m_centralDb);
+            QSqlQuery checkQuery(m_central.db);
             checkQuery.prepare("SELECT COUNT(*) FROM top_ups WHERE user_id = :user_id AND amount = :amount AND timestamp = :timestamp");
             checkQuery.bindValue(":user_id", userId);
             checkQuery.bindValue(":amount", amount);
             checkQuery.bindValue(":timestamp", timestamp);
             if (checkQuery.exec() && checkQuery.next() && checkQuery.value(0).toInt() == 0) {
-                QSqlQuery insertQuery(m_centralDb);
+                QSqlQuery insertQuery(m_central.db);
                 insertQuery.prepare("INSERT INTO top_ups (user_id, amount, timestamp) VALUES (:user_id, :amount, :timestamp)");
                 insertQuery.bindValue(":user_id", userId);
                 insertQuery.bindValue(":amount", amount);
@@ -409,124 +438,63 @@ void AccountManager::syncData() {
 }
 
 void AccountManager::updateBalance(int amount) {
-    if (!m_isLoggedIn || m_currentUserId.isEmpty()) {
+    if (!isLoggedIn()) {
         setLoginMessage("Ошибка: пользователь не авторизован");
         emit loginStatus(false, m_loginMessage);
         return;
     }
+    const qint64 userId = *m_currentUserId;
     if (amount <= 0) {
         setLoginMessage("Сумма пополнения должна быть больше нуля");
         emit loginStatus(false, m_loginMessage);
         return;
     }
-    if (!m_isOnline) {
-        if (openLocalDatabase()) {
-            m_localDb.transaction();
-            QSqlQuery update(m_localDb);
-            update.prepare("UPDATE users SET balance = balance + :amount WHERE id = :id");
-            update.bindValue(":amount", amount);
-            update.bindValue(":id", m_currentUserId);
-            if (update.exec()) {
-                QSqlQuery history(m_localDb);
-                history.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:id, :amount)");
-                history.bindValue(":id", m_currentUserId);
-                history.bindValue(":amount", amount);
-                if (history.exec() && m_localDb.commit()) {
-                    QSqlQuery balance(m_localDb);
-                    balance.prepare("SELECT balance FROM users WHERE id = :id");
-                    balance.bindValue(":id", m_currentUserId);
-                    if (balance.exec() && balance.next())
-                        setCurrentBalance(balance.value(0).toString());
-                    closeLocalDatabase();
-                    setLoginMessage("");
-                    emit loginStatus(true, "Баланс пополнен локально");
-                    return;
-                }
-            }
-            m_localDb.rollback();
-            closeLocalDatabase();
-        }
-        setLoginMessage("Не удалось сохранить пополнение локально.");
+    const bool online = m_isOnline;
+    if (!(online ? openCentralDatabase() : openLocalDatabase())) {
+        setLoginMessage("Не удалось подключиться к базе данных для пополнения.");
         emit loginStatus(false, m_loginMessage);
         return;
     }
-    if (!openCentralDatabase()) {
-        setLoginMessage("Ошибка пополнения: не удалось подключиться к серверу базы данных.");
-        emit loginStatus(false, m_loginMessage);
-        return;
-    }
-    if (!m_centralDb.transaction()) {
-        setLoginMessage("Не удалось начать транзакцию пополнения");
-        emit loginStatus(false, m_loginMessage);
+    const auto balance = applyTopUp(online ? m_central.db : m_local.db, userId, amount);
+    if (online)
         closeCentralDatabase();
+    else
+        closeLocalDatabase();
+    if (!balance) {
+        setLoginMessage("Не удалось сохранить пополнение.");
+        emit loginStatus(false, m_loginMessage);
         return;
     }
 
-    QSqlQuery query(m_centralDb);
-    query.prepare("UPDATE users SET balance = balance + :amount WHERE id = :id");
-    query.bindValue(":amount", amount);
-    query.bindValue(":id", m_currentUserId);
-    if (!query.exec()) {
-        setLoginMessage("Ошибка пополнения: " + query.lastError().text());
-        emit loginStatus(false, m_loginMessage);
-        m_centralDb.rollback();
-        closeCentralDatabase();
-        return;
-    }
-    // Добавляем запись в историю пополнений
-    QSqlQuery historyQuery(m_centralDb);
-    historyQuery.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:user_id, :amount)");
-    historyQuery.bindValue(":user_id", m_currentUserId);
-    historyQuery.bindValue(":amount", amount);
-    if (!historyQuery.exec()) {
-        setLoginMessage("Ошибка записи истории пополнения");
-        emit loginStatus(false, m_loginMessage);
-        m_centralDb.rollback();
-        closeCentralDatabase();
-        return;
-    }
-    // Получаем новый баланс
-    QSqlQuery balanceQuery(m_centralDb);
-    balanceQuery.prepare("SELECT balance FROM users WHERE id = :id");
-    balanceQuery.bindValue(":id", m_currentUserId);
-    if (balanceQuery.exec() && balanceQuery.next()) {
-        setCurrentBalance(balanceQuery.value(0).toString());
-    }
-    if (!m_centralDb.commit()) {
-        m_centralDb.rollback();
-        setLoginMessage("Ошибка подтверждения пополнения");
-        emit loginStatus(false, m_loginMessage);
-        closeCentralDatabase();
-        return;
-    }
-
-    if (openLocalDatabase()) {
-        QSqlQuery localHistory(m_localDb);
+    if (online && openLocalDatabase()) {
+        QSqlQuery localHistory(m_local.db);
         localHistory.prepare("INSERT INTO top_ups (user_id, amount) VALUES (:user_id, :amount)");
-        localHistory.bindValue(":user_id", m_currentUserId);
+        localHistory.bindValue(":user_id", userId);
         localHistory.bindValue(":amount", amount);
         localHistory.exec();
         closeLocalDatabase();
     }
 
+    setCurrentBalance(*balance);
     setLoginMessage("");
-    emit loginStatus(true, "Баланс успешно пополнен");
-    closeCentralDatabase();
+    emit loginStatus(true, online ? "Баланс успешно пополнен" : "Баланс пополнен локально");
 }
 
 void AccountManager::loginUser(const QString& phoneNumber, const QString& password) {
     if (!m_isOnline) {
         if (openLocalDatabase()) {
-            QSqlQuery query(m_localDb);
+            QSqlQuery query(m_local.db);
             query.prepare("SELECT id, balance, password_hash FROM users WHERE phone_number = :phone");
             query.bindValue(":phone", phoneNumber.trimmed());
             if (query.exec() && query.next()) {
                 if (verifyPassword(password, query.value(2).toString())) {
-                    m_currentUserId = query.value(0).toString();
-                    setLoggedIn(true);
-                    setCurrentBalance(query.value(1).toString());
-                    setLoginMessage("");
+                    const auto id = query.value(0).toLongLong();
+                    const auto balance = query.value(1).toLongLong();
+                    query.finish();
                     closeLocalDatabase();
+                    setCurrentUser(id);
+                    setCurrentBalance(balance);
+                    setLoginMessage("");
                     emit loginStatus(true, "Вход выполнен по локальной базе");
                     emit showPersonalAccount();
                     return;
@@ -544,7 +512,7 @@ void AccountManager::loginUser(const QString& phoneNumber, const QString& passwo
         return;
     }
     const QString normalizedPhone = phoneNumber.trimmed();
-    QSqlQuery query(m_centralDb);
+    QSqlQuery query(m_central.db);
     query.prepare("SELECT id, balance, password_hash FROM users WHERE phone_number = :phone");
     query.bindValue(":phone", normalizedPhone);
     if (!query.exec() || !query.next()) {
@@ -553,8 +521,8 @@ void AccountManager::loginUser(const QString& phoneNumber, const QString& passwo
         closeCentralDatabase();
         return;
     }
-    int userId = query.value(0).toInt();
-    int balance = query.value(1).toInt();
+    const qint64 userId = query.value(0).toLongLong();
+    const qint64 balance = query.value(1).toLongLong();
     const QString storedHash = query.value(2).toString();
     if (!verifyPassword(password, storedHash)) {
         setLoginMessage("Неверный номер телефона или пароль.");
@@ -563,30 +531,29 @@ void AccountManager::loginUser(const QString& phoneNumber, const QString& passwo
         return;
     }
     if (storedHash.startsWith("pbkdf2-sha256$") == false) {
-        QSqlQuery migrateQuery(m_centralDb);
+        QSqlQuery migrateQuery(m_central.db);
         migrateQuery.prepare("UPDATE users SET password_hash = :password WHERE id = :id");
         migrateQuery.bindValue(":password", hashPassword(password));
         migrateQuery.bindValue(":id", userId);
         migrateQuery.exec();
     }
-    m_currentUserId = QString::number(userId);
-    setLoggedIn(true);
-    setCurrentBalance(QString::number(balance));
+    query.finish();
+    closeCentralDatabase();
+    setCurrentUser(userId);
+    setCurrentBalance(balance);
     setLoginMessage("");
     emit loginStatus(true, "Вход выполнен успешно");
     emit showPersonalAccount();
-    closeCentralDatabase();
 }
 
 QVariantList AccountManager::getTopUpHistory() {
     QVariantList historyList;
-    if (m_currentUserId.isEmpty()) return historyList;
-    bool useCentral = m_isOnline && openCentralDatabase();
-    QSqlDatabase db = useCentral ? m_centralDb : m_localDb;
-    if (!db.isOpen()) return historyList;
-    QSqlQuery query(db);
+    if (!isLoggedIn()) return historyList;
+    const bool useCentral = m_isOnline && openCentralDatabase();
+    if (!useCentral && !openLocalDatabase()) return historyList;
+    QSqlQuery query(useCentral ? m_central.db : m_local.db);
     query.prepare("SELECT amount, timestamp FROM top_ups WHERE user_id = :user_id ORDER BY timestamp DESC");
-    query.bindValue(":user_id", m_currentUserId);
+    query.bindValue(":user_id", *m_currentUserId);
     if (query.exec()) {
         while (query.next()) {
             QVariantMap record;
@@ -595,6 +562,8 @@ QVariantList AccountManager::getTopUpHistory() {
             historyList.append(record);
         }
     }
+    query.finish();
     if (useCentral) closeCentralDatabase();
+    else closeLocalDatabase();
     return historyList;
 }
