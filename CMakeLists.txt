@@ -47,6 +47,10 @@ add_library(qrencode STATIC
     qt-qrcode/lib/libqrencode/split.c
 )
 target_include_directories(qrencode PUBLIC qt-qrcode/lib/libqrencode)
+if(NOT WIN32)
+    # The vendored sources provide their own strdup fallback unless this is set.
+    target_compile_definitions(qrencode PRIVATE HAVE_STRDUP=1)
+endif()
 set_target_properties(qrencode PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(terminal_presentation STATIC
