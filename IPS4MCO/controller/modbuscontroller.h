@@ -1,141 +1,90 @@
-#ifndef MODBUSCONTROLLER_H
-#define MODBUSCONTROLLER_H
+#pragma once
 
-#include <QObject>
-
-
-#include <QModbusServer>
-#include <QtSerialBus/qmodbusrtuserialserver.h>
-#include <QSerialPortInfo>
-#include <QSerialPort>
-#include <QTimer>
-
+#include "modbusconfig.h"
 #include "errors.h"
-#include <QDebug>
-
-#define REG_CMD_FPANEL      0
-#define REG_CMD1_TPANEL     1
-#define REG_CMD2_TPANEL     2
-#define REG_ERROR_CODE      3
-
-#define REG_TIME            5
-#define REG_BALANCE         6
-
-#define REG_DISCOUNT_FIX    7
-#define REG_DEPOSIT         8
-#define REG_DISCOUNT_ACC    9
-#define REG_DISCOUNT_DATE   10
-
-#define REG_BANK_DEPOSIT    11
-
-#define REG_SUM_ENCHASH     15
-#define REG_PAUSE_TIME      16
-#define REG_PING            20
-
-
-#define REG_QR_DATE         30 // lenght: 2
-#define REG_QR_TIME         32 // lenght: 1
-#define REG_QR_PRICE        33 // lenght: 2
-#define REG_QR_FISCAL       35 // lenght: 4
-#define REG_QR_FP           39 // lenght: 2
-#define REG_QR_DOCNUM       41 // lenght: 2
-#define REG_QR_SIGNTYPE     43 // lenght: 1
+#include <QModbusRtuSerialServer>
+#include <QTimer>
+#include <memory>
 
 class ModbusController : public QObject
 {
     Q_OBJECT
 public:
     explicit ModbusController(QObject *parent = nullptr);
-    ~ModbusController();
+    ~ModbusController() override;
 
-    struct s_status {
-        bool empty;
-        bool collection;
-        bool qrcode;
-        bool pingerror;
-        bool pause_free;
-        bool bank;
-        int wallet;
-        int session;
-        int raw;
-
+    enum class Register : quint16 {
+        PanelCommand = 0, Command1 = 1, Command2 = 2, ErrorCode = 3,
+        Time = 5, Balance = 6, FixedDiscount = 7, Deposit = 8,
+        AccumulatedDiscount = 9, DiscountDate = 10, BankDeposit = 11,
+        CollectedCash = 15, PauseTime = 16, Ping = 20,
+        QrDate = 30, QrTime = 32, QrPrice = 33, QrFiscal = 35,
+        QrFiscalSign = 39, QrDocument = 41, QrOperation = 43
     };
 
-    struct s_session {
-        unsigned int balance;
-        unsigned int minute;
-        unsigned int seconds;
-        unsigned int buttons;
-        unsigned int pause_minute;
-        unsigned int pause_seconds;
-        bool ispause_free;
+    struct Status {
+        bool empty = true;
+        bool collection = false;
+        bool qrcode = false;
+        bool pingerror = false;
+        bool pause_free = false;
+        bool bank = false;
+        quint16 wallet = 0;
+        quint16 session = 0;
+        quint32 raw = 0;
     };
 
-    struct s_wallet {
-        unsigned int discount_fix;
-        unsigned int discount_acc;
-        unsigned int deposit;
-        unsigned int day;
-        unsigned int mounth;
+    struct Session {
+        quint16 balance = 0;
+        quint16 minute = 0;
+        quint16 seconds = 0;
+        quint16 buttons = 0;
+        quint16 pause_minute = 0;
+        quint16 pause_seconds = 0;
+        bool ispause_free = false;
     };
 
-    struct s_collection {
-        unsigned int balance;
-        unsigned int cash;
+    struct Wallet {
+        quint16 discount_fix = 0;
+        quint16 discount_acc = 0;
+        quint16 deposit = 0;
+        quint16 day = 0;
+        quint16 month = 0;
     };
 
+    struct Collection {
+        quint16 balance = 0;
+        quint16 cash = 0;
+    };
 
     int create();
     int connect();
-    int connect(QString Port, int Parity, int BaudRate, int DataBits, int StopBits, int ServerAddress, int Timeout);
+    int connect(const ModbusConfig &settings);
     int disconnect();
-    bool isConnected();
-    int getError();
-    QString getEmptyQR();
+    bool isConnected() const;
+    int getError() const { return lastError; }
+    static QString getEmptyQR();
 
-    s_session readInSession();
+    Session readInSession();
     QString readQrCode();
-    s_status readStatus();
-    s_wallet readWallet();
-    s_collection readCollection();
+    Status readStatus();
+    Wallet readWallet();
+    Collection readCollection();
     int readControlMsg();
 
     int writeButtons(quint16 buttons);
-    int clearButtonState(int reg, int btn_mask);
-
+    int clearButtonState(Register reg, quint16 mask);
     int writeBankPayment(quint16 value);
 
-signals:
-
-
 private:
-    QModbusServer *modbusDevice = nullptr;
-    QTimer *controlMsgTimer;
+    bool beginTransfer();
+    quint16 read(Register reg, int offset = 0);
+    quint32 readPair(Register reg);
+    void write(Register reg, quint16 value);
 
-
-    struct s_error {
-        int qt;
-        int internal = Errors::No;
-        int controlmsg = Errors::No;
-    };
-
-    struct s_config {
-        QString PortName;
-        int BaudRate;
-        int DataBits;
-        int Parity;
-        int StopBits;
-        int ServerAddress;
-        int Timeout; // seconds
-    };
-
-    s_error error;
-    s_config config;
-
-
-private slots:
-    void controlMsgTimerSlot();
-    void DebugDataWriten(QModbusDataUnit::RegisterType table, int address, int size);
+    std::unique_ptr<QModbusRtuSerialServer> device;
+    QTimer controlMsgTimer;
+    ModbusConfig config;
+    int lastError = Errors::No;
+    int heartbeatError = Errors::No;
 };
-
-#endif // MODBUSCONTROLLER_H

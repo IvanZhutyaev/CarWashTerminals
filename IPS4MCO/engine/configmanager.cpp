@@ -14,7 +14,7 @@ int ConfigManager::createModbusConfig(QString file_path) {
 
     if (!config.exists()){
         if (config.open(QIODevice::ReadWrite)){
-            QTextStream cfgwrite(&config);
+
             QJsonObject root;
             root.insert("BaudRate", 19200);
             root.insert("DataBits", 8);
@@ -27,7 +27,9 @@ int ConfigManager::createModbusConfig(QString file_path) {
             QJsonDocument doc;
             doc.setObject(root);
 
-            cfgwrite << doc.toJson();
+            const auto json = doc.toJson();
+            if (config.write(json) != json.size())
+                error = Errors::CMFileOpen;
             config.close();
         } else {
             error = Errors::CMFileOpen;
@@ -46,7 +48,7 @@ int ConfigManager::createUIConfig(QString file_path) {
 
     if (!config.exists()){
         if (config.open(QIODevice::ReadWrite)){
-            QTextStream cfgwrite(&config);
+
             QJsonObject root;
             root.insert("ProgramName1", "Name1");
             root.insert("ProgramName2", "Name2");
@@ -82,7 +84,9 @@ int ConfigManager::createUIConfig(QString file_path) {
             QJsonDocument doc;
             doc.setObject(root);
 
-            cfgwrite << doc.toJson();
+            const auto json = doc.toJson();
+            if (config.write(json) != json.size())
+                error = Errors::CMFileOpen;
             config.close();
         } else {
             error = Errors::CMFileOpen;
@@ -95,16 +99,15 @@ int ConfigManager::createUIConfig(QString file_path) {
 }
 
 
-ConfigManager::s_modbus_config ConfigManager::readModbusConfig(QString file_path, int *error) {
+ModbusConfig ConfigManager::readModbusConfig(QString file_path, int *error) {
     *error = Errors::No;
     QFile configFile(file_path);
     QJsonObject root;
-    s_modbus_config config;
+    ModbusConfig config;
 
     if (configFile.exists()){
         if (configFile.open(QIODevice::ReadOnly)){
-            QTextStream cfgread(&configFile);
-            QJsonDocument doc = QJsonDocument::fromJson(cfgread.readAll().toLocal8Bit());
+            const auto doc = QJsonDocument::fromJson(configFile.readAll());
             root = doc.object();
             configFile.close();
 
@@ -112,13 +115,13 @@ ConfigManager::s_modbus_config ConfigManager::readModbusConfig(QString file_path
             if (*error)
                 return config;
 
-            config.BaudRate = root.value("BaudRate").toInt();
-            config.DataBits = root.value("DataBits").toInt();
-            config.Parity = root.value("Parity").toInt();
-            config.PortName = root.value("PortName").toString();
-            config.ServerAddress = root.value("ServerAddress").toInt();
-            config.StopBits = root.value("StopBits").toInt();
-            config.Timeout = root.value("Timeout").toInt() * 1000; // seconds
+            config.baudRate = root.value("BaudRate").toInt();
+            config.dataBits = static_cast<QSerialPort::DataBits>(root.value("DataBits").toInt());
+            config.parity = static_cast<QSerialPort::Parity>(root.value("Parity").toInt());
+            config.portName = root.value("PortName").toString();
+            config.serverAddress = root.value("ServerAddress").toInt();
+            config.stopBits = static_cast<QSerialPort::StopBits>(root.value("StopBits").toInt());
+            config.timeout = std::chrono::seconds(root.value("Timeout").toInt());
         } else {
             *error = Errors::CMFileOpen;
         }
@@ -127,7 +130,6 @@ ConfigManager::s_modbus_config ConfigManager::readModbusConfig(QString file_path
     }
 
 
-    //last_error = ModbusPLC::MPLCErrorNo;
     return config;
 }
 
@@ -140,8 +142,7 @@ QJsonObject ConfigManager::readUIConfig(QString file_path, int *error) {
 
     if (configFile.exists()){
         if (configFile.open(QIODevice::ReadOnly)){
-            QTextStream cfgread(&configFile);
-            QJsonDocument doc = QJsonDocument::fromJson(cfgread.readAll().toLocal8Bit());
+            const auto doc = QJsonDocument::fromJson(configFile.readAll());
             root = doc.object();
             configFile.close();
 
@@ -175,7 +176,7 @@ int ConfigManager::checkModbusConfig(QJsonObject config) {
     if (error)
         return Errors::CMBaudRate;
 
-    int p = config.value("Parity").toInt();
+    int p = config.value("Parity").toInt(-1);
     if (!((p == 0) || (p == 2) || (p == 3)))
         return Errors::CMConfigParity;
 
@@ -188,7 +189,7 @@ int ConfigManager::checkModbusConfig(QJsonObject config) {
         return Errors::CMConfigServerAddress;
 
     int sb = config.value("StopBits").toInt();
-    if ((sb < 1) || (sb > 255))
+    if (sb != QSerialPort::OneStop && sb != QSerialPort::TwoStop)
         return Errors::CMConfigStopBits;
 
     int tm = config.value("Timeout").toInt(); // seconds
@@ -232,6 +233,17 @@ int ConfigManager::checkUIConfig(QJsonObject config) {
 
     if (config.value("Title").toString() == "")
         return Errors::UITitle;
+
+    const auto validSeconds = [&config](const QString &key) {
+        const int seconds = config.value(key).toInt();
+        return seconds >= 1 && seconds <= 255;
+    };
+    if (!validSeconds("QrCodeTiming"))
+        return Errors::UICodeTiming;
+    if (!validSeconds("BankTerminalErrorTimeout"))
+        return Errors::UIBankTerminalErrorTimeout;
+    if (!validSeconds("BankTerminalSuccessTimeout"))
+        return Errors::UIBankTerminalSuccessTimeout;
 
     int sct = config.value("SlideChangeTimeout").toInt();
     if ((sct < 1) || (sct > 30000))

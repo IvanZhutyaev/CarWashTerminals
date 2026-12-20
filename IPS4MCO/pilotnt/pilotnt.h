@@ -1,79 +1,68 @@
 #ifndef PILOTNT_H
 #define PILOTNT_H
 
-#include <QObject>
-
 #include <QProcess>
 #include <QTimer>
-
-#include <QFile>
-#include <QTextStream>
-#include <QDebug>
-#define DEBUG 0
-
 
 class PilotNT : public QObject
 {
     Q_OBJECT
 public:
-    explicit PilotNT(const QString &appDir = QString(), QObject *parent = nullptr);
-    ~PilotNT();
+    explicit PilotNT(const QString &appDir = {}, QObject *parent = nullptr);
+    ~PilotNT() override;
 
-    enum Errors{
-        NoErrors = 0,
-        FileNotExist = 10000,
+    enum class Result : int {
+        Success = 0,
+        FileNotFound = 10000,
         FileNotOpen = 10001,
-        ProcessAlreadyRun = 10002,
-
+        InvalidResponse = 10003,
+        ProcessCrashed = 10004,
         Timeout = 2002,
         Timeout2 = 254,
         TimeoutPinPad = 2004,
-
-        NotEnouthMoney = 521,
-        NotEnouthMoney2 = 4451,
-
-        MissedPinCode = 403,
-        MissedPinCode2 = 4455,
-
+        InsufficientFunds = 521,
+        InsufficientFunds2 = 4451,
+        IncorrectPin = 403,
+        IncorrectPin2 = 4455,
         OperationCanceled = 2000,
         OperationCanceled1 = 250,
-
         CloseSession = 4123,
         CloseSession2 = 4142,
         CloseSession3 = 4134,
         CloseSession4 = 4130,
-
-        CancelOperation = 4325,
-        KillProcess = 10004,
-
+        CancelOperation = 4325
     };
+    Q_ENUM(Result)
 
-
-    bool isRunning();
-    int getError();
-    void sentSale(int price);
+    bool isRunning() const;
+    bool startSale(int amountKopecks);
     void cancelPayment();
     void closeSession();
-    bool isCloseSession();
-    int getLastPrice();
+    bool isCloseSession() const;
+    quint16 lastPriceKopecks() const { return lastPrice; }
 
 signals:
-    void finished(int code);
-
-private:
-    QString program_file;
-    QString fileOperationResultPath;
-    QProcess *PilotNTProcess;
-    QTimer *timeoutTimer;
-    QFile *fileOperationResult;
-    int error = Errors::NoErrors;
-    bool closedSession = false;
-    int last_price = 0;
+    void finished(PilotNT::Result result);
 
 private slots:
-    void process_finished_handler(int exitCode, QProcess::ExitStatus exitStatus);
-    void sentRequest (QStringList arguments);
+    void onTimeout();
 
+private:
+    enum class Command { Sale, CloseSession, Cancel };
+
+    void start(Command command, const QStringList &arguments);
+    void stopProcess();
+    void complete(Result result);
+    Result readError() const;
+
+    const QString programFile;
+    const QString resultPath;
+    QProcess process;
+    QTimer timeoutTimer;
+    Command command = Command::Sale;
+    bool active = false;
+    bool timedOut = false;
+    quint16 lastPrice = 0;
 };
 
-#endif // PILOTNT_H
+#endif

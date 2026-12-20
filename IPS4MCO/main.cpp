@@ -57,7 +57,7 @@ int main(int argc, char *argv[]) {
     LogManager logManager(appdir + FILE_PATH_LOG);
     colorconfig colors(appdir);
     colors.readConf(logManager);
-    Engine engine_backend(appdir, &logManager);
+    Engine engine_backend(appdir, logManager);
 
     // Регистрируем провайдер QR-кодов
     YooKassa yooKassa;

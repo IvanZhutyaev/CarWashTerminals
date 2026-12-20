@@ -4,7 +4,7 @@
 #include <QObject>
 #include <QTimer>
 #include <QElapsedTimer>
-#include <QDebug>
+#include <optional>
 
 #include "controller/modbuscontroller.h"
 #include "engine/configmanager.h"
@@ -12,9 +12,9 @@
 #include "pilotnt/pilotnt.h"
 #include "../accountmanager/accountmanager.h"
 
-#define FILE_PATH_MODBUS_CONFIG "config/modbus.json"
-#define FILE_PATH_UI_CONFIG "config/ui.json"
-#define FILE_PATH_LOG "log/"
+inline constexpr char FILE_PATH_MODBUS_CONFIG[] = "config/modbus.json";
+inline constexpr char FILE_PATH_UI_CONFIG[] = "config/ui.json";
+inline constexpr char FILE_PATH_LOG[] = "log/";
 
 
 class Engine : public QObject
@@ -34,8 +34,7 @@ public:
 
     Q_PROPERTY(AccountManager* accountManager READ accountManager CONSTANT)
 
-    explicit Engine(QString appdir, LogManager *logmanager, QObject *parent = nullptr);
-    ~Engine();
+    Engine(const QString &appDir, LogManager &logger, QObject *parent = nullptr);
 
     void initEvent();
 
@@ -50,7 +49,7 @@ public:
     int colbalance() const;
     int colcash() const;
     bool ispause_free() const;
-    AccountManager* accountManager() const { return m_accountManager; }
+    AccountManager *accountManager() { return &m_accountManager; }
 
     Q_INVOKABLE void updateBalance(int amount);
 
@@ -108,46 +107,37 @@ public slots:
     void hidePersonalAccount();
 
 private:
-    enum States {
+    enum class State {
         Initialization = 0,
-        Error,
         Waiting,
         Session,
         QrCode,
         Collection,
         Wallet,
-        HandleBank,
     };
 
-    struct BankVars {
-        bool wait = false;
-        bool block_update = false;
-        bool finish_from_plc = false;
+    enum class BankPhase { Idle, AwaitClear, ShowResult };
+    enum class ReturnScreen { None, Waiting, Session };
 
-        QElapsedTimer *elapsedTimer;
-    } bank;
-    int back_screen;
+    BankPhase bankPhase = BankPhase::Idle;
+    ReturnScreen returnScreen = ReturnScreen::None;
+    QElapsedTimer bankTimer;
+    const QString appdir;
+    LogManager &logManager;
+    PilotNT bankTerminal;
+    ModbusController modbusController;
+    AccountManager m_accountManager;
+    QTimer timer;
+    QTimer delayTimer;
+    QTimer reconnectTimer;
+    QTimer initTimer;
+    QElapsedTimer elapsedTimer;
+    QElapsedTimer elapsedTimerSession;
 
-    QString appdir;
-
-    PilotNT *bank_pilotnt;
-    ModbusController *modbusController;
-    LogManager *logManager;
-    QTimer *timer;
-    QTimer *delayTimer;
-    QTimer *reconnectTimer;
-    QTimer *initTimer;
-    QElapsedTimer *elapsedTimer;
-    QElapsedTimer *elapsedTimerSession;
-
-    int state;
-    int initialization_timeout = 30000;
-    int number_of_programs = 5;
+    State state = State::Initialization;
+    std::optional<quint32> lastStatus;
     int qr_code_timing = 5000;
-    int qr_code_data_timeout = 5000;
-    int error_timeout = 5000;
-    int is_session_init;
-
+    int is_session_init = 0;
     int slide_change_timeout = 1000;
     int init_slide_change_mult = 3;
     int button_timeout = 5000;
@@ -156,10 +146,10 @@ private:
     int bt_success_timeout = 5000;
 
     bool write_buttons = false;
-    unsigned int pbuttons = 0;
+    quint16 pbuttons = 0;
 
     int error = Errors::No;
-    int last_error = Errors::No;
+    int displayedError = Errors::No;
     int last_session_state = 0;
 
     // Properties
@@ -174,10 +164,7 @@ private:
     int m_colcash {0};
     bool m_ispause_free {false};
 
-    AccountManager *m_accountManager;
-
     void errorEvent();
-    int st_waiting();
     int sessionEvent();
     int qrcodeEvent();
     int collectionEvent();
@@ -185,19 +172,18 @@ private:
 
     int sessionTransition();
 
-    int setState(ModbusController::s_status status);
-    int stateTransition(int state, ModbusController::s_status status);
-    int stateEvent(int state);
+    static State stateFor(const ModbusController::Status &status);
+    int stateTransition(State state, const ModbusController::Status &status);
+    int stateEvent(State state);
+    void updateBankState(const ModbusController::Status &status);
 
     void paymentBankErrorMessage(int error, QString text);
 
 private slots:
     void tEvent();
     void delayTimerSlot();
-    void reconnectTimerSlot();
-    void initTimerSlot();
 
-    void paymentBankHandler(int error);
+    void paymentBankHandler(PilotNT::Result result);
     void showSessionLocal();
 };
 

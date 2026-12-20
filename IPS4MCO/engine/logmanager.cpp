@@ -6,7 +6,7 @@ LogManager::LogManager(QString file_path, QObject *parent) : QObject(parent)
 
     map.insert(Errors::CMFileOpen, "Ошибка чтения файла конфигурации");
     map.insert(Errors::CMFileExist, "Ошибка создания файла конфигурации. Файл существует.");
-    map.insert(Errors::CMFileOpen, "Ошибка чтения файла конфигурации. Файл не существует.");
+    map.insert(Errors::CMFileNotExist, "Ошибка чтения файла конфигурации. Файл не существует.");
     map.insert(Errors::CMSyntaxUI, "Некорректный синтаксис конфигурационного файла ui.json. Возможна пропущена или стоит лишняя запятая(,) в конце строки.");
     map.insert(Errors::CMSyntaxMBS, "Некорректный синтаксис конфигурационного файла modbus.json. Возможна пропущена или стоит лишняя запятая(,) в конце строки.");
 
@@ -20,6 +20,8 @@ LogManager::LogManager(QString file_path, QObject *parent) : QObject(parent)
 
     map.insert(Errors::UINumberOfPrograms, "Некорректное значение параметра NumberOfPrograms или параметр отсутствует. Допустимые значения: 1 - 7.");
     map.insert(Errors::UICodeTiming, "Некорректное значение параметра QrCodeTiming или параметр отсутствует. Допустимые значения: 1 - 255.");
+    map.insert(Errors::UIBankTerminalErrorTimeout, "BankTerminalErrorTimeout должен быть от 1 до 255 секунд.");
+    map.insert(Errors::UIBankTerminalSuccessTimeout, "BankTerminalSuccessTimeout должен быть от 1 до 255 секунд.");
     map.insert(Errors::UIQrCodeDataTimeout, "Некорректное значение параметра QrCodeDataTimeout или параметр отсутствует. Допустимые значения: 1 - 255.");
     // Некорректное значение параметра UIProgramName1. Возможно строка не заключена в кавычки(\"строка\") или пропущена заятая(,) в конце строки.
     map.insert(Errors::UIProgramName1, "Некорректное значение параметра ProgramName1 или параметр отсутствует.");

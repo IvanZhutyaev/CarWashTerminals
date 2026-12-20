@@ -36,7 +36,9 @@ SOURCES += main.cpp \
     ../qt-qrcode/quickitem/QtQrCodeQuickItem.cpp
 
 HEADERS += accountmanager/accountmanager.h \
+    controller/modbusconfig.h \
     controller/modbuscontroller.h \
+    db_manager/sqlconnection.h \
     db_manager/database_manager.h \
     engine/configmanager.h \
     engine/engine.h \
