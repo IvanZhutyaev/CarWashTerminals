@@ -12,7 +12,6 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2
 find_library(QRENCODE_LIBRARY NAMES qrencode REQUIRED)
 
 set(APP_SOURCES
-    IPS4MCO/main.cpp
     IPS4MCO/accountmanager/accountmanager.cpp
     IPS4MCO/controller/modbuscontroller.cpp
     IPS4MCO/db_manager/database_manager.cpp
@@ -35,7 +34,9 @@ set(APP_SOURCES
 
 set(APP_HEADERS
     IPS4MCO/accountmanager/accountmanager.h
+    IPS4MCO/controller/modbusconfig.h
     IPS4MCO/controller/modbuscontroller.h
+    IPS4MCO/db_manager/sqlconnection.h
     IPS4MCO/db_manager/database_manager.h
     IPS4MCO/engine/configmanager.h
     IPS4MCO/engine/engine.h
@@ -58,27 +59,27 @@ set(QR_HEADERS
     qt-qrcode/quickitem/QtQrCodeQuickItem.hpp
 )
 
+add_library(terminal_core STATIC ${APP_SOURCES} ${APP_HEADERS})
+target_include_directories(terminal_core PUBLIC IPS4MCO config_manager config_manager/type include)
+target_link_libraries(terminal_core PUBLIC
+    Qt6::Core Qt6::SerialPort Qt6::SerialBus Qt6::Sql Qt6::Network
+)
+
 add_executable(IPS4MCO
-    ${APP_SOURCES}
-    ${APP_HEADERS}
+    IPS4MCO/main.cpp
     ${QR_SOURCES}
     ${QR_HEADERS}
     IPS4MCO/qml.qrc
 )
 
 target_include_directories(IPS4MCO PRIVATE
-    IPS4MCO
-    config_manager
-    config_manager/type
-    include
     qt-qrcode
     qt-qrcode/lib
     qt-qrcode/quickitem
 )
 
 target_link_libraries(IPS4MCO PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
-    Qt6::SerialPort Qt6::SerialBus Qt6::Sql Qt6::Network Qt6::Svg
+    terminal_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg
     ${QRENCODE_LIBRARY}
 )
 

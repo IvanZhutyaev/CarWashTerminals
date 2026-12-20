@@ -41,7 +41,11 @@ For an application-only build, add `-DBUILD_TESTING=OFF` when configuring.
 The tests render a QR code and load the application's QML resources offscreen.
 The navigation test uses simulated account, controller and payment objects.
 It checks page transitions, amount selection and repeated payment notifications.
-No database, payment key, display or serial device is required for the tests.
+The C++ tests use temporary SQLite databases to verify connection cleanup and
+transaction rollback. They also cover color scheme parsing, configuration,
+payment limits and shutdown. On Unix they run a fake PilotNT process. On Linux
+they exercise Modbus through a pseudo-terminal. The Qt SQLite driver is required.
+No database server, payment key, display or physical serial port is needed.
 
 ### Launch
 

@@ -16,3 +16,8 @@ set_tests_properties(qml_smoke_test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Material"
     TIMEOUT 30
 )
+
+add_executable(terminal_core_test terminal_core_test.cpp)
+target_link_libraries(terminal_core_test PRIVATE terminal_core Qt6::Test)
+add_test(NAME terminal_core_test COMMAND terminal_core_test)
+set_tests_properties(terminal_core_test PROPERTIES TIMEOUT 60)
