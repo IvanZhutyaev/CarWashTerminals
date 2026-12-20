@@ -18,7 +18,7 @@ SessionForm {
         button_prog7.checked = current_button === 6
         button_pause.checked = current_button === 7
 
-        window.qmlSetButtons(lpressedbuttons)
+        backend.selectButtons(lpressedbuttons)
 
 
         // it move block where getting current button from plc
@@ -158,7 +158,7 @@ SessionForm {
                 checkPause()
             else
                 form.state = "washing";
-            window.qmlSetButtons(button)
+            backend.selectButtons(button)
 
             //if ((current_button < button & (1 << 7)) && (form.state == "pause_free" || form.state == "pause"))
 
@@ -166,7 +166,7 @@ SessionForm {
         }
 
         function onShowSession(state) {
-            //window.qmlSetButtons(0);
+            //backend.selectButtons(0);
             if (state & 0x2)
                 form.state = "service"
             else if (state & 0x4)

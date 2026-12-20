@@ -5,9 +5,7 @@ import QtQuick.Layouts 1.15
 Rectangle {
     id: root
     color: "#f5f5f5"
-    property double amount: 0
-    property string description: ""
-    property string paymentId: ""
+    property int amount: 0
     property bool isProcessing: false
 
     signal paymentCompleted()
@@ -47,7 +45,7 @@ Rectangle {
             enabled: !isProcessing
             onClicked: {
                 isProcessing = true
-                yooKassa.createPayment(amount, description)
+                payments.startCard(amount)
             }
         }
 
@@ -61,51 +59,35 @@ Rectangle {
     }
 
     onVisibleChanged: {
-        if (!visible) {
-            statusTimer.stop()
-            paymentId = ""
+        if (!visible && isProcessing) {
+            payments.leave()
             isProcessing = false
         }
     }
 
-    Timer {
-        id: statusTimer
-        interval: 3000
-        onTriggered: yooKassa.checkPaymentStatus(root.paymentId)
-    }
-
     Connections {
-        target: yooKassa
-        enabled: root.visible && root.isProcessing
-
-        function onPaymentCreated(paymentUrl, paymentId) {
-            root.paymentId = paymentId
-            if (!paymentUrl.startsWith("https://") || !Qt.openUrlExternally(paymentUrl)) {
-                root.paymentId = ""
+        target: payments
+        function onConfirmationReady(url) {
+            if (!root.visible)
+                return
+            if (!url.startsWith("https://") || !Qt.openUrlExternally(url)) {
+                payments.leave()
                 root.isProcessing = false
                 root.paymentFailed("Не удалось открыть страницу оплаты")
-                return
             }
-            statusTimer.restart()
         }
-
-        function onPaymentStatusReceived(status, id) {
-            if (!root.paymentId || id !== root.paymentId)
+        function onFinished(succeeded) {
+            if (!root.visible)
                 return
-            if (status !== "succeeded" && status !== "canceled") {
-                statusTimer.restart()
-                return
-            }
-            root.paymentId = ""
             root.isProcessing = false
-            if (status === "succeeded")
+            if (succeeded)
                 root.paymentCompleted()
             else
                 root.paymentFailed("Платёж отменён")
         }
-
-        function onErrorOccurred(message) {
-            root.paymentId = ""
+        function onFailed(message) {
+            if (!root.visible)
+                return
             root.isProcessing = false
             root.paymentFailed(message)
         }

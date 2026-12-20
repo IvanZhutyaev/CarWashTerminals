@@ -10,8 +10,8 @@ TestCase {
     QtObject {
         id: backend
         property int balance: 0
+        function selectButtons(buttons) { }
         property string time: "00:00"
-        function updateBalance(amount) { balance += amount }
         signal setUIConfig(var config)
         signal showInitialization(int state, string text)
         signal showError(int error, string text)
@@ -23,33 +23,11 @@ TestCase {
         signal setPressedButtons(int buttons)
     }
     QtObject {
-        id: accountManager
-        property bool isLoggedIn: false
-        property string loginMessage: ""
-        property string registrationMessage: ""
-        property string currentBalance: "0"
-        signal showPersonalAccount()
-        signal hidePersonalAccount()
-        signal loginStatus(bool success, string message)
-        signal registrationStatus(bool success, string message)
-    }
-    QtObject {
         id: color_cfg
         property color background: "white"
         property color first: "blue"
         property color second: "green"
     }
-    QtObject {
-        id: yooKassa
-        property int requests: 0
-        property int amount: 0
-        function createPayment(value, description) { requests++; amount = value }
-        function checkPaymentStatus(id) { }
-        signal paymentCreated(string paymentUrl, string paymentId)
-        signal paymentStatusReceived(string status, string paymentId)
-        signal errorOccurred(string message)
-    }
-
     function test_navigation() {
         failOnWarning(/.*/)
         const component = Qt.createComponent("qrc:/main.qml")
@@ -57,15 +35,23 @@ TestCase {
         const app = createTemporaryObject(component, null)
         verify(app !== null)
         compare(app.currentPage, Constants.initialization)
-        compare(yooKassa.requests, 0)
+        compare(testGateway.requestCount(), 0)
         backend.showWaiting()
         compare(app.currentPage, Constants.session)
         backend.showSession(1)
         backend.setPressedButtons(2)
+        app.pushScreen("SPBPayment", 100)
+        compare(testGateway.requestCount(), 0)
+        const sbp = findChild(app.contentItem, "sbpScreen")
+        compare(sbp.isProcessing, false)
+        app.popScreen()
         app.showRegistrationScreen()
         compare(app.currentPage, Constants.registration)
+        accountManager.registerUser("+79990000001", "123456")
         app.showLoginScreen()
         compare(app.currentPage, Constants.login)
+        accountManager.loginUser("+79990000001", "123456")
+        verify(accountManager.isLoggedIn)
         app.popScreen()
         findChild(app.contentItem, "topUpButton").clicked()
         compare(app.currentPage, Constants.payment_method_selection)
@@ -73,20 +59,24 @@ TestCase {
         compare(app.currentPage, Constants.cash_payment)
         app.pushScreen("CashlessPayment", 100)
         compare(app.currentPage, Constants.cashless_payment)
-        compare(yooKassa.requests, 0)
+        compare(testGateway.requestCount(), 0)
         app.pushScreen("PaymentMethodSelection")
         findChild(app.contentItem, "sbpButton").clicked()
         findChild(app.contentItem, "amount200").clicked()
         compare(app.currentPage, Constants.spb_payment)
-        compare(yooKassa.requests, 1)
-        compare(yooKassa.amount, 200)
-        yooKassa.paymentCreated("https://example.test/qr", "test-id")
-        yooKassa.paymentStatusReceived("succeeded", "other-id")
-        compare(backend.balance, 0)
-        yooKassa.paymentStatusReceived("succeeded", "test-id")
+        compare(testGateway.requestCount(), 1)
+        compare(testGateway.amount(), 200)
+        testGateway.confirm()
+        compare(sbp.qrUrl, "https://example.test/qr")
+        testGateway.succeed("other-id")
+        compare(accountManager.currentBalance, "0")
+        testGateway.succeed("test-id")
         compare(app.currentPage, Constants.session)
-        yooKassa.paymentStatusReceived("succeeded", "test-id")
-        compare(backend.balance, 200)
+        testGateway.succeed("test-id")
+        compare(app.currentPage, Constants.session)
+        compare(accountManager.currentBalance, "200")
+        compare(accountManager.topUps.length, 1)
+        compare(accountManager.topUps[0].amount, 200)
         backend.showError(1, "")
         compare(app.currentPage, Constants.error)
         app.close()

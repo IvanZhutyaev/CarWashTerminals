@@ -7,16 +7,46 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 include(CTest)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2
+option(TERMINAL_CORE_ONLY "Build the services and their unit tests without device or GUI dependencies" OFF)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core)
+
+add_library(terminal_core STATIC
+    IPS4MCO/application/accountservice.cpp
+    IPS4MCO/application/hardware.h
+    IPS4MCO/application/paymentservice.cpp
+    IPS4MCO/application/terminalservice.cpp
+)
+target_include_directories(terminal_core PUBLIC IPS4MCO)
+target_link_libraries(terminal_core PUBLIC Qt6::Core)
+
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(application_test tests/application_test.cpp)
+    target_link_libraries(application_test PRIVATE terminal_core Qt6::Test)
+    add_test(NAME application_test COMMAND application_test)
+    set_tests_properties(application_test PROPERTIES TIMEOUT 30)
+endif()
+
+if(TERMINAL_CORE_ONLY)
+    return()
+endif()
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Qml Quick QuickControls2
                                          SerialPort SerialBus Sql Network Svg)
 find_library(QRENCODE_LIBRARY NAMES qrencode REQUIRED)
 
-set(APP_SOURCES
-    IPS4MCO/accountmanager/accountmanager.cpp
+add_library(terminal_presentation STATIC
+    IPS4MCO/presentation/accountmodel.cpp
+    IPS4MCO/presentation/paymentmodel.cpp
+    IPS4MCO/presentation/terminalmodel.cpp
+)
+target_link_libraries(terminal_presentation PUBLIC terminal_core)
+
+add_library(terminal_adapters STATIC
+    IPS4MCO/db_manager/sqlaccountrepository.cpp
     IPS4MCO/controller/modbuscontroller.cpp
     IPS4MCO/db_manager/database_manager.cpp
     IPS4MCO/engine/configmanager.cpp
-    IPS4MCO/engine/engine.cpp
     IPS4MCO/engine/logmanager.cpp
     IPS4MCO/interfacecfg/colorconfig.cpp
     IPS4MCO/pilotnt/pilotnt.cpp
@@ -32,19 +62,9 @@ set(APP_SOURCES
     config_manager/type/string_t.cpp
 )
 
-set(APP_HEADERS
-    IPS4MCO/accountmanager/accountmanager.h
-    IPS4MCO/controller/modbusconfig.h
-    IPS4MCO/controller/modbuscontroller.h
-    IPS4MCO/db_manager/sqlconnection.h
-    IPS4MCO/db_manager/database_manager.h
-    IPS4MCO/engine/configmanager.h
-    IPS4MCO/engine/engine.h
-    IPS4MCO/engine/logmanager.h
-    IPS4MCO/interfacecfg/colorconfig.h
-    IPS4MCO/pilotnt/pilotnt.h
-    include/yookassa.h
-    include/qrcodeprovider.h
+target_include_directories(terminal_adapters PUBLIC config_manager config_manager/type include)
+target_link_libraries(terminal_adapters PUBLIC
+    terminal_core Qt6::SerialPort Qt6::SerialBus Qt6::Sql Qt6::Network
 )
 
 set(QR_SOURCES
@@ -57,12 +77,6 @@ set(QR_HEADERS
     qt-qrcode/lib/qtqrcode.h
     qt-qrcode/lib/qtqrcodepainter.h
     qt-qrcode/quickitem/QtQrCodeQuickItem.hpp
-)
-
-add_library(terminal_core STATIC ${APP_SOURCES} ${APP_HEADERS})
-target_include_directories(terminal_core PUBLIC IPS4MCO config_manager config_manager/type include)
-target_link_libraries(terminal_core PUBLIC
-    Qt6::Core Qt6::SerialPort Qt6::SerialBus Qt6::Sql Qt6::Network
 )
 
 add_executable(IPS4MCO
@@ -79,11 +93,11 @@ target_include_directories(IPS4MCO PRIVATE
 )
 
 target_link_libraries(IPS4MCO PRIVATE
-    terminal_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg
+    terminal_presentation terminal_adapters Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg
     ${QRENCODE_LIBRARY}
 )
 
 if(BUILD_TESTING)
-    find_package(Qt6 REQUIRED COMPONENTS Test QuickTest)
+    find_package(Qt6 REQUIRED COMPONENTS QuickTest)
     add_subdirectory(tests)
 endif()

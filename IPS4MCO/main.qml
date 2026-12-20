@@ -54,12 +54,6 @@ ApplicationWindow {
         }
     }
 
-    signal qmlSetButtons(buttons: int)
-    signal qmlClerButtonStateQr()
-    signal qmlClerButtonStateWallet()
-
-    signal qmlSendPayment(value : int, back_screen : int)
-
     signal showRegistrationScreen()
     signal showLoginScreen()
 

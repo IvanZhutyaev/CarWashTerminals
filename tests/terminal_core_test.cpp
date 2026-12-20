@@ -1,5 +1,11 @@
 #include "colorschemeparser.h"
-#include "engine/engine.h"
+#include "controller/modbuscontroller.h"
+#include "engine/configmanager.h"
+#include "pilotnt/pilotnt.h"
+#include "db_manager/sqlaccountrepository.h"
+#include "presentation/accountmodel.h"
+#include "presentation/terminalmodel.h"
+#include <QSqlQuery>
 #include "type/array_t.h"
 #include <QPointer>
 #include <QScopeGuard>
@@ -38,11 +44,7 @@ class TerminalCoreTest : public QObject
     Q_OBJECT
 
   private slots:
-    void initTestCase()
-    {
-        qunsetenv("DB_NAME");
-        QVERIFY(QSqlDatabase::isDriverAvailable("QSQLITE"));
-    }
+    void initTestCase() { QVERIFY(QSqlDatabase::isDriverAvailable("QSQLITE")); }
 
     void parserOwnsNestedValues()
     {
@@ -80,21 +82,23 @@ class TerminalCoreTest : public QObject
         QTemporaryDir first;
         QTemporaryDir second;
         QVERIFY(first.isValid() && second.isValid());
-        QVERIFY(writeFile(first.filePath(".env"), "DB_NAME=\n"));
-        QVERIFY(writeFile(second.filePath(".env"), "DB_NAME=\n"));
         {
-            AccountManager account(first.path() + '/');
+            SqlAccountRepository repo(first.path() + '/');
+            AccountService service(repo);
+            AccountModel account(service);
             account.registerUser("+79990000001", "123456");
             account.loginUser("+79990000001", "123456");
             QVERIFY(account.isLoggedIn());
             {
-                AccountManager other(second.path() + '/');
+                SqlAccountRepository otherRepo(second.path() + '/');
+                AccountService otherService(otherRepo);
+                AccountModel other(otherService);
                 QCOMPARE(QSqlDatabase::connectionNames().size(), initial + 2);
                 other.loginUser("+79990000001", "123456");
                 QVERIFY(!other.isLoggedIn());
             }
             QCOMPARE(QSqlDatabase::connectionNames().size(), initial + 1);
-            account.updateBalance(200);
+            QVERIFY(service.credit(service.sessionId(), 200));
             QCOMPARE(account.currentBalance(), QString("200"));
             QCOMPARE(account.getTopUpHistory().size(), 1);
             account.logoutUser();
@@ -102,7 +106,7 @@ class TerminalCoreTest : public QObject
             QCOMPARE(account.currentBalance(), QString("0"));
             QVERIFY(account.getTopUpHistory().isEmpty());
 
-            connect(&account, &AccountManager::loggedInChanged, &account, [&account] {
+            connect(&account, &AccountModel::loggedInChanged, &account, [&account] {
                 if (account.isLoggedIn())
                     QCOMPARE(account.getTopUpHistory().size(), 1);
             });
@@ -117,8 +121,8 @@ class TerminalCoreTest : public QObject
             QSqlQuery check(observer.db);
             QVERIFY(check.exec("CREATE TRIGGER reject_top_up BEFORE INSERT ON top_ups "
                                "BEGIN SELECT RAISE(ABORT, 'rejected'); END"));
-            QSignalSpy changed(&account, &AccountManager::currentBalanceChanged);
-            account.updateBalance(50);
+            QSignalSpy changed(&account, &AccountModel::currentBalanceChanged);
+            QVERIFY(!service.credit(service.sessionId(), 50));
             QCOMPARE(changed.size(), 0);
             QVERIFY(check.exec("SELECT balance FROM users"));
             QVERIFY(check.next());
@@ -157,26 +161,27 @@ class TerminalCoreTest : public QObject
         QCOMPARE(ConfigManager::checkUIConfig(ui), int(Errors::UICodeTiming));
     }
 
-    void earlyEngineShutdown()
+    void earlyShutdown()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        QVERIFY(writeFile(dir.filePath(".env"), "DB_NAME=\n"));
-        LogManager logger(dir.path() + '/');
-        QPointer<AccountManager> account;
+        ModbusController controller;
+        PilotNT bank;
+        QPointer<TerminalModel> model;
         {
-            Engine engine(dir.path() + '/', logger);
-            account = engine.accountManager();
-            QSignalSpy configError(&engine, &Engine::showError);
-            engine.initEvent();
+            TerminalService service(controller, bank);
+            TerminalModel backend(service);
+            model = &backend;
+            QSignalSpy configError(&backend, &TerminalModel::showError);
+            service.start({}, Errors::CMFileNotExist);
             QCOMPARE(configError.size(), 1);
-            QSignalSpy paymentError(&engine, &Engine::showPaymentError);
-            engine.cppSendPayment(std::numeric_limits<int>::max(), 2);
-            engine.cppSendPayment(656, 2);
-            engine.cppSendPayment(-1, 2);
+            QVERIFY(!controller.isConnected());
+            QSignalSpy paymentError(&backend, &TerminalModel::showPaymentError);
+            backend.payByTerminal(std::numeric_limits<int>::max(), 2);
+            backend.payByTerminal(656, 2);
+            backend.payByTerminal(-1, 2);
             QCOMPARE(paymentError.size(), 3);
+            QVERIFY(!bank.isRunning());
         }
-        QVERIFY(account.isNull());
+        QVERIFY(model.isNull());
     }
 
     void disconnectedModbus()

@@ -6,10 +6,10 @@ import "../single"
 
 Item {
     id: root
+    objectName: "sbpScreen"
     width: Constants.width
     height: Constants.height
     property int selectedAmount: 0
-    property string paymentId: ""
     property string qrUrl: ""
     property bool isProcessing: false
 
@@ -79,57 +79,35 @@ Item {
     }
 
     onVisibleChanged: {
-        paymentId = ""
         qrUrl = ""
         isProcessing = visible && selectedAmount > 0
         if (isProcessing)
-            yooKassa.createPayment(selectedAmount, "Пополнение баланса через СБП")
-        else
+            payments.startSbp(selectedAmount)
+        else {
+            payments.leave()
             errorDialog.close()
-    }
-
-    Timer {
-        id: statusTimer
-        interval: 3000
-        onTriggered: yooKassa.checkPaymentStatus(root.paymentId)
-    }
-
-    onPaymentIdChanged: {
-        if (paymentId)
-            statusTimer.restart()
-        else
-            statusTimer.stop()
+        }
     }
 
     Connections {
-        target: yooKassa
-        enabled: root.visible
-
-        function onPaymentCreated(paymentUrl, paymentId) {
-            if (!root.isProcessing)
+        target: payments
+        function onConfirmationReady(url) {
+            if (!root.visible)
                 return
-            root.qrUrl = paymentUrl
-            root.paymentId = paymentId
+            root.qrUrl = url
             root.isProcessing = false
         }
-
-        function onPaymentStatusReceived(status, id) {
-            if (!root.paymentId || id !== root.paymentId)
+        function onFinished(succeeded) {
+            if (!root.visible)
                 return
-            if (status === "succeeded" || status === "canceled") {
-                root.paymentId = ""
-                if (status === "succeeded")
-                    backend.updateBalance(root.selectedAmount)
-                window.popScreen()
-            } else {
-                statusTimer.restart()
-            }
+            window.popScreen()
         }
-
-        function onErrorOccurred(error) {
-            root.paymentId = ""
+        function onFailed(message) {
+            if (!root.visible)
+                return
+            root.qrUrl = ""
             root.isProcessing = false
-            errorDialog.text = error
+            errorDialog.text = message
             errorDialog.open()
         }
     }

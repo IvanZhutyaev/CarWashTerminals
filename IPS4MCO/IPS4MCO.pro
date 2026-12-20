@@ -13,11 +13,16 @@ QML_IMPORT_PATH = $$PWD/imports
 RESOURCES += qml.qrc
 
 SOURCES += main.cpp \
-    accountmanager/accountmanager.cpp \
+    application/accountservice.cpp \
+    application/paymentservice.cpp \
+    application/terminalservice.cpp \
+    presentation/accountmodel.cpp \
+    presentation/paymentmodel.cpp \
+    presentation/terminalmodel.cpp \
+    db_manager/sqlaccountrepository.cpp \
     controller/modbuscontroller.cpp \
     db_manager/database_manager.cpp \
     engine/configmanager.cpp \
-    engine/engine.cpp \
     engine/logmanager.cpp \
     interfacecfg/colorconfig.cpp \
     pilotnt/pilotnt.cpp \
@@ -35,13 +40,19 @@ SOURCES += main.cpp \
     ../qt-qrcode/lib/qtqrcodepainter.cpp \
     ../qt-qrcode/quickitem/QtQrCodeQuickItem.cpp
 
-HEADERS += accountmanager/accountmanager.h \
+HEADERS += application/accountservice.h \
+    application/paymentservice.h \
+    application/terminalservice.h \
+    presentation/accountmodel.h \
+    presentation/paymentmodel.h \
+    presentation/terminalmodel.h \
+    db_manager/sqlaccountrepository.h \
+    application/hardware.h \
     controller/modbusconfig.h \
     controller/modbuscontroller.h \
     db_manager/sqlconnection.h \
     db_manager/database_manager.h \
     engine/configmanager.h \
-    engine/engine.h \
     engine/logmanager.h \
     errors.h \
     interfacecfg/colorconfig.h \

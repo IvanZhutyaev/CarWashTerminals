@@ -120,7 +120,7 @@ Item {
                 }
                 ListView {
                     id: topUpHistoryView
-                    model: accountManager.isLoggedIn ? accountManager.getTopUpHistory() : []
+                    model: accountManager.topUps
                     delegate: RowLayout {
                         spacing: 10
                         Text {

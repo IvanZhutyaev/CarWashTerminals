@@ -1,4 +1,39 @@
 #include "configmanager.h"
+#include <QProcessEnvironment>
+
+QMap<QString, QString> ConfigManager::readEnvironment(const QString &appDir)
+{
+    QMap<QString, QString> env;
+    const QStringList candidates {
+        appDir + ".env",
+        appDir + "../.env",
+        "../.env",
+        "./.env"
+    };
+    for (const QString &path : candidates) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        QTextStream input(&file);
+        while (!input.atEnd()) {
+            QString line = input.readLine().trimmed();
+            if (line.isEmpty() || line.startsWith('#'))
+                continue;
+            qsizetype separator = line.indexOf('=');
+            if (separator > 0)
+                env[line.left(separator).trimmed()] = line.mid(separator + 1).trimmed();
+        }
+        break;
+    }
+    const auto process = QProcessEnvironment::systemEnvironment();
+    for (const auto &name : {"DB_NAME", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD",
+                             "YOO_MONEY_SHOP_ID", "YOO_MONEY_API_KEY"}) {
+        const auto value = process.value(name);
+        if (!value.isEmpty())
+            env[name] = value;
+    }
+    return env;
+}
 
 ConfigManager::ConfigManager(QObject *parent) : QObject(parent)
 {

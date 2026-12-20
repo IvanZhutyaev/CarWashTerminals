@@ -16,6 +16,12 @@ ModbusController::~ModbusController()
     disconnect();
 }
 
+int ModbusController::open()
+{
+    const int error = create();
+    return error ? error : connect();
+}
+
 int ModbusController::create()
 {
     disconnect();
@@ -138,17 +144,12 @@ ModbusController::Session ModbusController::readInSession()
     return session;
 }
 
-QString ModbusController::getEmptyQR()
-{
-    return "t=0T0&s=0&fn=0&i=0&fp=0&n=0";
-}
-
 QString ModbusController::readQrCode()
 {
     if (!beginTransfer())
         return {};
     if (!(read(Register::Command2) & 0x2))
-        return getEmptyQR();
+        return {};
 
     const auto date = readPair(Register::QrDate);
     const auto time = read(Register::QrTime);

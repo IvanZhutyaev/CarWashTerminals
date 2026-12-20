@@ -17,6 +17,7 @@ class ConfigManager : public QObject
 public:
     explicit ConfigManager(QObject *parent = nullptr);
 
+    static QMap<QString, QString> readEnvironment(const QString &appDir);
     static int createModbusConfig(QString file_path);
     static int createUIConfig(QString file_path);
 

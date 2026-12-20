@@ -1,17 +1,33 @@
 #ifndef PILOTNT_H
 #define PILOTNT_H
 
+#include "application/hardware.h"
 #include <QProcess>
 #include <QTimer>
 
-class PilotNT : public QObject
+class PilotNT : public BankTerminal
 {
     Q_OBJECT
-public:
+  public:
     explicit PilotNT(const QString &appDir = {}, QObject *parent = nullptr);
     ~PilotNT() override;
 
-    enum class Result : int {
+    bool isRunning() const override;
+    bool startSale(int amountKopecks) override;
+    void cancelPayment();
+    void closeSession() override;
+    bool isCloseSession() const override;
+    quint16 lastPriceKopecks() const override { return lastPrice; }
+
+  private slots:
+    void onTimeout();
+
+  private:
+    enum class Command { Sale, CloseSession, Cancel };
+
+    void start(Command command, const QStringList &arguments);
+    void stopProcess();
+    enum class PilotCode : int {
         Success = 0,
         FileNotFound = 10000,
         FileNotOpen = 10001,
@@ -32,28 +48,8 @@ public:
         CloseSession4 = 4130,
         CancelOperation = 4325
     };
-    Q_ENUM(Result)
-
-    bool isRunning() const;
-    bool startSale(int amountKopecks);
-    void cancelPayment();
-    void closeSession();
-    bool isCloseSession() const;
-    quint16 lastPriceKopecks() const { return lastPrice; }
-
-signals:
-    void finished(PilotNT::Result result);
-
-private slots:
-    void onTimeout();
-
-private:
-    enum class Command { Sale, CloseSession, Cancel };
-
-    void start(Command command, const QStringList &arguments);
-    void stopProcess();
-    void complete(Result result);
-    Result readError() const;
+    void complete(PilotCode code);
+    PilotCode readError() const;
 
     const QString programFile;
     const QString resultPath;

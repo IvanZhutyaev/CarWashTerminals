@@ -62,10 +62,8 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 amount: selectedAmount
-                description: "Пополнение баланса"
 
                 onPaymentCompleted: {
-                    backend.updateBalance(selectedAmount)
                     window.popScreen()
                 }
 

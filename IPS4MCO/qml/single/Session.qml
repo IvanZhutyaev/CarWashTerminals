@@ -21,7 +21,7 @@ SessionForm {
         if (isWaiting)
             return
         showPressed(current_button)
-        window.qmlSetButtons(current_button)
+        backend.selectButtons(current_button)
     }
 
     function showPressed(current_button) {
